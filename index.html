@@ -43,7 +43,7 @@ Sélectionne un marché ci-dessus.
 <button onclick="loadGames()" style="width:100%">🔄 Actualiser les matchs</button>
 
 <script>
-const api="https://api-web.nhle.com/v1/score/now";
+const api="https://api-web.nhle.com/v1/score/now?format=json";
 
 async function loadGames(){
 const status=document.getElementById("status");
