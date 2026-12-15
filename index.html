@@ -4,54 +4,84 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FLOUSFLOUS</title>
+<title>FlousFlous - Bot Pronostics</title>
 <style>
-body{background:#090909;color:white;font-family:Arial;text-align:center;padding:20px}
-h1{color:#d8ad45;font-size:34px;letter-spacing:3px}
-.card{background:#191919;border:1px solid #b38b36;border-radius:14px;padding:20px;margin:20px auto;max-width:500px}
-h2{color:#e5bd60}
-select,button{width:100%;padding:14px;margin:8px 0;border-radius:8px;font-size:16px}
-select{background:#222;color:white;border:1px solid #b38b36}
-button{background:#d8ad45;color:#111;font-weight:bold;border:0}
-#result{color:#e5bd60;line-height:1.6}
-small{color:#999}
+body{margin:0;background:#101827;color:white;font-family:Arial,sans-serif;padding:18px}
+h1{color:#38bdf8;text-align:center}
+h2{color:#38bdf8}
+.menu{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button{background:#243449;color:white;border:1px solid #38bdf8;padding:14px;border-radius:9px;font-weight:bold}
+button:active{background:#087cae}
+.card{background:#1e293b;padding:15px;margin:12px 0;border-radius:10px}
+.small{color:#aab8ca;font-size:13px}
+#status{color:#38bdf8}
 </style>
 </head>
 <body>
-<h1>FLOUSFLOUS</h1>
-<p>TON ANALYSTE SPORTIF PERSONNEL</p>
-<div class="card">
-<h2>🏒 NHL</h2>
-<select id="nhl">
-<option>Buteurs</option>
-<option>Points joueurs</option>
-<option>Tirs des joueurs</option>
-<option>Vainqueur</option>
-<option>Total de buts</option>
-</select>
-<button onclick="analyser('NHL')">ANALYSER NHL</button>
+
+<h1>🏒 FLOUSFLOUS</h1>
+<p style="text-align:center">BOT INTELLIGENT DE PRONOSTICS</p>
+
+<div class="menu">
+<button onclick="showMarket('Buteurs')">🎯 Buteurs</button>
+<button onclick="showMarket('Points')">⭐ Points</button>
+<button onclick="showMarket('Tirs')">🏒 Tirs</button>
+<button onclick="showMarket('Duos')">🔥 Duos</button>
+<button onclick="showMarket('Trios')">💥 Trios</button>
+<button onclick="showMarket('Autres marchés')">📊 Autres marchés</button>
 </div>
-<div class="card">
-<h2>⚽ FOOTBALL</h2>
-<select id="foot">
-<option>Buteurs</option>
-<option>Tirs cadrés</option>
-<option>Passes décisives</option>
-<option>Résultat</option>
-<option>Total de buts</option>
-</select>
-<button onclick="analyser('FOOTBALL')">ANALYSER FOOTBALL</button>
+
+<h2>🏆 NHL - Matchs</h2>
+<p id="status">Connexion aux données NHL...</p>
+<div id="games"></div>
+
+<h2 id="marketTitle">📊 Analyse</h2>
+<div class="card" id="analysis">
+Sélectionne un marché ci-dessus.
 </div>
-<div class="card">
-<h2>RÉSULTAT</h2>
-<div id="result">Choisis un sport pour commencer.</div>
-</div>
-<small>Version 1.0 — Démonstration sans données en direct. Aucun pari automatique.</small>
+
+<button onclick="loadGames()" style="width:100%">🔄 Actualiser les matchs</button>
+
 <script>
-function analyser(sport){
-let choix=sport==='NHL'?document.getElementById('nhl').value:document.getElementById('foot').value;
-document.getElementById('result').innerHTML='Sport : '+sport+'<br>Marché : '+choix+'<br><br>Le moteur d’analyse sera connecté prochainement.<br>Aucun pronostic réel calculé pour le moment.';
+const api="https://api-web.nhle.com/v1/score/now";
+
+async function loadGames(){
+const status=document.getElementById("status");
+const games=document.getElementById("games");
+status.textContent="Chargement des matchs...";
+try{
+const response=await fetch(api);
+if(!response.ok) throw new Error("Erreur serveur");
+const data=await response.json();
+games.innerHTML="";
+if(!data.games || data.games.length===0){
+games.innerHTML="<div class='card'>Aucun match disponible actuellement.</div>";
+}else{
+data.games.forEach(g=>{
+const home=g.homeTeam;
+const away=g.awayTeam;
+const card=document.createElement("div");
+card.className="card";
+card.innerHTML=`
+<strong>${away.abbrev} ${away.score ?? ""} - ${home.score ?? ""} ${home.abbrev}</strong>
+<p class="small">${g.gameState} | ${g.gameDate}</p>`;
+games.appendChild(card);
+});
 }
+status.textContent="Connexion réussie : "+data.games.length+" match(s) trouvé(s).";
+}catch(e){
+status.textContent="Impossible de charger les matchs. Réessaie.";
+}
+}
+
+function showMarket(name){
+document.getElementById("marketTitle").textContent="📊 "+name;
+document.getElementById("analysis").innerHTML=
+"<strong>"+name+"</strong><p>Module sélectionné.</p><p class='small'>La connexion aux statistiques détaillées des joueurs et le moteur de pronostics restent à construire. Aucun pronostic fictif ne sera affiché.</p>";
+}
+
+loadGames();
 </script>
+
 </body>
 </html>
