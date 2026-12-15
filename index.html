@@ -1,1 +1,57 @@
 
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FLOUSFLOUS</title>
+<style>
+body{background:#090909;color:white;font-family:Arial;text-align:center;padding:20px}
+h1{color:#d8ad45;font-size:34px;letter-spacing:3px}
+.card{background:#191919;border:1px solid #b38b36;border-radius:14px;padding:20px;margin:20px auto;max-width:500px}
+h2{color:#e5bd60}
+select,button{width:100%;padding:14px;margin:8px 0;border-radius:8px;font-size:16px}
+select{background:#222;color:white;border:1px solid #b38b36}
+button{background:#d8ad45;color:#111;font-weight:bold;border:0}
+#result{color:#e5bd60;line-height:1.6}
+small{color:#999}
+</style>
+</head>
+<body>
+<h1>FLOUSFLOUS</h1>
+<p>TON ANALYSTE SPORTIF PERSONNEL</p>
+<div class="card">
+<h2>🏒 NHL</h2>
+<select id="nhl">
+<option>Buteurs</option>
+<option>Points joueurs</option>
+<option>Tirs des joueurs</option>
+<option>Vainqueur</option>
+<option>Total de buts</option>
+</select>
+<button onclick="analyser('NHL')">ANALYSER NHL</button>
+</div>
+<div class="card">
+<h2>⚽ FOOTBALL</h2>
+<select id="foot">
+<option>Buteurs</option>
+<option>Tirs cadrés</option>
+<option>Passes décisives</option>
+<option>Résultat</option>
+<option>Total de buts</option>
+</select>
+<button onclick="analyser('FOOTBALL')">ANALYSER FOOTBALL</button>
+</div>
+<div class="card">
+<h2>RÉSULTAT</h2>
+<div id="result">Choisis un sport pour commencer.</div>
+</div>
+<small>Version 1.0 — Démonstration sans données en direct. Aucun pari automatique.</small>
+<script>
+function analyser(sport){
+let choix=sport==='NHL'?document.getElementById('nhl').value:document.getElementById('foot').value;
+document.getElementById('result').innerHTML='Sport : '+sport+'<br>Marché : '+choix+'<br><br>Le moteur d’analyse sera connecté prochainement.<br>Aucun pronostic réel calculé pour le moment.';
+}
+</script>
+</body>
+</html>
