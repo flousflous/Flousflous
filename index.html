@@ -4,10 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FlousFlous - Bot Pronostics</title>
+
 <style>
 body{margin:0;background:#101827;color:white;font-family:Arial,sans-serif;padding:16px}
 h1{text-align:center;color:#38bdf8}
 h2{color:#38bdf8}
+h3{color:#38bdf8}
 .menu{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 button{background:#243449;color:white;border:1px solid #38bdf8;padding:12px;border-radius:9px;font-weight:bold;cursor:pointer}
 .card,.player{background:#1e293b;padding:14px;margin:12px 0;border-radius:10px}
@@ -29,16 +31,27 @@ button{background:#243449;color:white;border:1px solid #38bdf8;padding:12px;bord
 .bar-value{font-size:12px;margin-bottom:4px}
 .bar{width:75%;max-width:28px;background:#38bdf8;border-radius:5px 5px 0 0;min-height:3px}
 .bar-date{font-size:10px;color:#aab8ca;margin-top:6px}
+.badge-prob{display:inline-block;background:#243449;border:1px solid #38bdf8;border-radius:8px;padding:8px;margin:5px 4px 5px 0;font-size:13px}
+.combo-player{display:flex;align-items:center;gap:9px;margin:10px 0;padding:8px;background:#243449;border-radius:8px}
+.combo-player img{width:42px;height:42px;border-radius:50%;object-fit:cover}
+.combo-info{flex:1;min-width:0}
+.combo-info strong{display:block}
+.combo-info span{font-size:12px;color:#aab8ca}
+.match-title{font-size:17px;font-weight:bold;color:#38bdf8}
+.section-label{color:#aab8ca;font-size:13px;margin-top:10px}
+.empty{background:#1e293b;padding:15px;border-radius:10px;color:#cbd5e1}
+button:active{opacity:.75}
 </style>
 </head>
+
 <body>
 
 <h1>🏒 FLOUSFLOUS</h1>
 <p style="text-align:center">BOT INTELLIGENT DE PRONOSTICS</p>
 
 <div class="menu">
-<button onclick="showMarket('Buteurs')">🎯 Buteurs</button>
-<button onclick="showMarket('Points')">⭐ Points</button>
+<button onclick="showMarket('Buteurs')">🎯 Buteurs +1,5</button>
+<button onclick="showMarket('Points')">⭐ Points +1,5</button>
 <button onclick="showMarket('Tirs')">🏒 Tirs</button>
 <button onclick="showMarket('Duos')">🔥 Duos</button>
 <button onclick="showMarket('Trios')">💥 Trios</button>
@@ -55,9 +68,46 @@ button{background:#243449;color:white;border:1px solid #38bdf8;padding:12px;bord
 <button onclick="loadGames()" style="width:100%">🔄 Actualiser les matchs</button>
 
 <script>
+
+// =====================================================
+// OUTILS
+// =====================================================
+
+function createElement(tag, className, text){
+  const element=document.createElement(tag);
+  if(className) element.className=className;
+  if(text!==undefined) element.textContent=text;
+  return element;
+}
+
+function playerPhoto(url){
+  const photo=document.createElement("img");
+  photo.src=url||"https://assets.nhle.com/mugs/nhl/default-skater.png";
+  photo.alt="Photo du joueur";
+  photo.onerror=()=>{
+    photo.onerror=null;
+    photo.src="https://assets.nhle.com/mugs/nhl/default-skater.png";
+  };
+  return photo;
+}
+
+function showMessage(message){
+  document.getElementById("analysis").textContent=message;
+}
+
+function formatDate(date){
+  if(!date) return "";
+  return String(date).slice(0,10);
+}
+
+// =====================================================
+// MATCHS EN DIRECT
+// =====================================================
+
 async function loadGames(){
   const status=document.getElementById("status");
   const games=document.getElementById("games");
+
   status.textContent="Chargement des matchs...";
 
   try{
@@ -71,95 +121,174 @@ async function loadGames(){
       games.textContent="Aucun match disponible actuellement.";
     }else{
       data.games.forEach(g=>{
-        const card=document.createElement("div");
-        card.className="card";
-        card.innerHTML=`<strong>${g.awayTeam.abbrev} ${g.awayTeam.score ?? ""} - ${g.homeTeam.score ?? ""} ${g.homeTeam.abbrev}</strong><p class="small">${g.gameState} | ${g.gameDate}</p>`;
+        const card=createElement("div","card");
+
+        const away=g.awayTeam?.abbrev||"";
+        const home=g.homeTeam?.abbrev||"";
+
+        const score=createElement(
+          "strong",
+          "",
+          `${away} ${g.awayTeam?.score??""} - ${g.homeTeam?.score??""} ${home}`
+        );
+
+        const info=createElement(
+          "p",
+          "small",
+          `${g.gameState||""} | ${formatDate(g.gameDate)}`
+        );
+
+        card.appendChild(score);
+        card.appendChild(info);
         games.appendChild(card);
       });
     }
 
-    status.textContent="Connexion réussie : "+(data.games?.length || 0)+" match(s) trouvé(s).";
-  }catch(e){
+    status.textContent=
+      "Connexion réussie : "+(data.games?.length||0)+" match(s) trouvé(s).";
+
+  }catch(error){
     status.textContent="Impossible de charger les matchs. Réessaie.";
   }
 }
 
+// =====================================================
+// MENU DES MARCHÉS
+// =====================================================
+
 async function showMarket(name){
   document.getElementById("marketTitle").textContent="📊 "+name;
-  const analysis=document.getElementById("analysis");
 
   if(name==="Tirs"){
     loadShots();
     return;
   }
 
-  if(name!=="Buteurs" && name!=="Points"){
-    analysis.textContent="Module "+name+" : en cours de construction.";
+  if(name==="Buteurs"){
+    loadIndividualPronostics("buteurs");
     return;
   }
 
-  const isPoints=name==="Points";
-  analysis.textContent="Chargement des joueurs NHL...";
+  if(name==="Points"){
+    loadIndividualPronostics("points");
+    return;
+  }
+
+  if(name==="Duos"){
+    loadCombinations("duos",2);
+    return;
+  }
+
+  if(name==="Trios"){
+    loadCombinations("trios",3);
+    return;
+  }
+
+  showMessage("Les autres marchés seront ajoutés dans une prochaine étape.");
+}
+
+// =====================================================
+// BUTEURS ET POINTS +1,5
+// =====================================================
+
+async function loadIndividualPronostics(type){
+  const analysis=document.getElementById("analysis");
+
+  const isPoints=type==="points";
+  const url=isPoints
+    ?"/api/pronostics/points"
+    :"/api/pronostics/buteurs";
+
+  analysis.textContent="Chargement des pronostics NHL...";
 
   try{
-    const response=await fetch(isPoints?"/api/points":"/api/buteurs");
+    const response=await fetch(url);
     if(!response.ok) throw new Error();
 
     const data=await response.json();
-    const players=isPoints?data.points:data.goals;
+    const players=data.pronostics||[];
 
-    if(!players || players.length===0){
-      analysis.textContent="Aucun joueur disponible.";
+    analysis.innerHTML="";
+
+    const title=createElement(
+      "h3",
+      "",
+      isPoints
+        ?"⭐ Pronostics Points joueur +1,5"
+        :"🎯 Pronostics Buteurs +1,5"
+    );
+
+    analysis.appendChild(title);
+
+    if(!players.length){
+      analysis.appendChild(createElement(
+        "div",
+        "empty",
+        "Aucun pronostic disponible. Vérifie les matchs programmés."
+      ));
       return;
     }
 
-    analysis.innerHTML="";
-    const title=document.createElement("p");
-    title.textContent=isPoints
-      ?"⭐ Meilleurs joueurs NHL - Points"
-      :"🏒 Meilleurs buteurs NHL - Saison en cours";
-    analysis.appendChild(title);
+    analysis.appendChild(createElement(
+      "p",
+      "small",
+      "Classement basé sur les 10 derniers matchs des joueurs."
+    ));
 
     players.forEach(player=>{
-      const row=document.createElement("div");
-      row.className="player";
+      const row=createElement("div","player");
+      const head=createElement("div","player-head");
 
-      const head=document.createElement("div");
-      head.className="player-head";
+      head.appendChild(playerPhoto(player.headshot));
 
-      const photo=document.createElement("img");
-      photo.src=player.headshot||"";
-      photo.alt="Photo du joueur";
+      const info=createElement("div","player-info");
+      info.appendChild(createElement("strong","",player.nom));
 
-      const info=document.createElement("div");
-      info.className="player-info";
+      info.appendChild(createElement(
+        "p",
+        "small",
+        player.equipe||"NHL"
+      ));
 
-      const playerName=document.createElement("strong");
-      playerName.textContent=player.firstName.default+" "+player.lastName.default;
+      const score=createElement(
+        "div",
+        "goals",
+        (player.probabilite15??0)+"%"
+      );
 
-      const team=document.createElement("p");
-      team.className="small";
-      team.textContent=player.teamName.default+" ("+player.teamAbbrev+")";
-
-      info.appendChild(playerName);
-      info.appendChild(team);
-
-      const score=document.createElement("div");
-      score.className="goals";
-      score.textContent=player.value+(isPoints?" points":" buts");
-
-      head.appendChild(photo);
       head.appendChild(info);
       head.appendChild(score);
       row.appendChild(head);
 
-      const analyseButton=document.createElement("button");
-      analyseButton.className="analyse";
-      analyseButton.textContent="📊 Voir l'analyse";
+      const probability=createElement(
+        "div",
+        "badge-prob",
+        isPoints
+          ?"⭐ Points +1,5 : "+(player.probabilite15??0)+"%"
+          :"🎯 Buts +1,5 : "+(player.probabilite15??0)+"%"
+      );
+
+      row.appendChild(probability);
+
+      const recent=createElement(
+        "p",
+        "small",
+        isPoints
+          ?`Points : ${player.points5??0} sur 5 matchs | ${player.points10??0} sur 10 matchs`
+          :`Buts : ${player.buts5??0} sur 5 matchs | ${player.buts10??0} sur 10 matchs`
+      );
+
+      row.appendChild(recent);
+
+      const analyseButton=createElement(
+        "button",
+        "analyse",
+        "📊 Voir l'analyse"
+      );
+
       row.appendChild(analyseButton);
 
-      const details=document.createElement("div");
-      details.className="details";
+      const details=createElement("div","details");
       row.appendChild(details);
 
       analyseButton.onclick=async()=>{
@@ -181,16 +310,17 @@ async function showMarket(name){
           const s10=stats.statistiques10;
           const s5=stats.statistiques5;
 
-          if(!s10 || !s5) throw new Error();
+          if(!s10||!s5) throw new Error();
 
           details.innerHTML="";
 
-          const playerTitle=document.createElement("h3");
-          playerTitle.textContent="Analyse de "+player.firstName.default+" "+player.lastName.default;
-          details.appendChild(playerTitle);
+          details.appendChild(createElement(
+            "h3",
+            "",
+            "Analyse de "+player.nom
+          ));
 
-          const grid=document.createElement("div");
-          grid.className="stats-grid";
+          const grid=createElement("div","stats-grid");
 
           const values=isPoints?[
             [s10.points,"Points sur 10 matchs"],
@@ -199,64 +329,61 @@ async function showMarket(name){
             [s10.tirs,"Tirs sur 10 matchs"]
           ]:[
             [s10.buts,"Buts sur 10 matchs"],
+            [s5.buts,"Buts sur 5 matchs"],
             [s10.tirs,"Tirs sur 10 matchs"],
-            [s10.moyenneTirs,"Tirs par match"],
-            [s10.regularite+"%","Matchs avec au moins 1 but"]
+            [s10.moyenneTirs,"Tirs par match"]
           ];
 
           values.forEach(item=>{
-            const box=document.createElement("div");
-            box.className="stat";
-
-            const number=document.createElement("strong");
-            number.textContent=item[0];
-
-            const label=document.createElement("span");
-            label.textContent=item[1];
-
-            box.appendChild(number);
-            box.appendChild(label);
+            const box=createElement("div","stat");
+            box.appendChild(createElement("strong","",item[0]));
+            box.appendChild(createElement("span","",item[1]));
             grid.appendChild(box);
           });
 
           details.appendChild(grid);
 
-          const forme=document.createElement("div");
-          forme.className="forme";
-          forme.textContent=isPoints
-            ?"📈 Forme récente : "+s5.points+" points sur les 5 derniers matchs."
-            :"📈 Forme récente : "+s5.buts+" buts et "+s5.tirs+" tirs sur les 5 derniers matchs.";
-          details.appendChild(forme);
+          details.appendChild(createElement(
+            "div",
+            "forme",
+            isPoints
+              ?"📈 Forme récente : "+s5.points+" points sur les 5 derniers matchs."
+              :"📈 Forme récente : "+s5.buts+" buts sur les 5 derniers matchs."
+          ));
 
-          const chartTitle=document.createElement("h3");
-          chartTitle.textContent="Buts match par match";
-          details.appendChild(chartTitle);
+          details.appendChild(createElement(
+            "h3",
+            "",
+            "Buts match par match"
+          ));
 
-          const chart=document.createElement("div");
-          chart.className="chart";
-
+          const chart=createElement("div","chart");
           const evolution=stats.evolutionButs||[];
-          const maxGoals=Math.max(1,...evolution.map(m=>Number(m.buts)||0));
+          const maxGoals=Math.max(
+            1,
+            ...evolution.map(m=>Number(m.buts)||0)
+          );
 
           evolution.forEach(match=>{
-            const column=document.createElement("div");
-            column.className="bar-column";
+            const column=createElement("div","bar-column");
+            column.appendChild(createElement(
+              "div",
+              "bar-value",
+              match.buts
+            ));
 
-            const value=document.createElement("div");
-            value.className="bar-value";
-            value.textContent=match.buts;
+            const bar=createElement("div","bar");
+            bar.style.height=
+              ((Number(match.buts)||0)/maxGoals*100)+"%";
 
-            const bar=document.createElement("div");
-            bar.className="bar";
-            bar.style.height=((Number(match.buts)||0)/maxGoals*100)+"%";
+            const date=createElement(
+              "div",
+              "bar-date",
+              match.date
+                ?match.date.slice(5).split("-").reverse().join("/")
+                :""
+            );
 
-            const date=document.createElement("div");
-            date.className="bar-date";
-            date.textContent=match.date
-              ?match.date.slice(5).split("-").reverse().join("/")
-              :"";
-
-            column.appendChild(value);
             column.appendChild(bar);
             column.appendChild(date);
             chart.appendChild(column);
@@ -264,20 +391,150 @@ async function showMarket(name){
 
           details.appendChild(chart);
 
-        }catch(e){
-          details.textContent="Impossible de charger l'analyse de ce joueur. Réessaie.";
+        }catch(error){
+          details.textContent=
+            "Impossible de charger l'analyse de ce joueur. Réessaie.";
         }
       };
 
       analysis.appendChild(row);
     });
 
-  }catch(e){
-    analysis.textContent="Erreur lors du chargement des joueurs. Réessaie.";
+  }catch(error){
+    analysis.textContent=
+      "Erreur lors du chargement des pronostics. Vérifie le serveur.";
   }
 }
 
+// =====================================================
+// DUOS ET TRIOS
+// =====================================================
+
+async function loadCombinations(type,size){
+  const analysis=document.getElementById("analysis");
+  const isDuo=type==="duos";
+
+  analysis.textContent="Calcul des combinaisons NHL...";
+
+  try{
+    const response=await fetch("/api/"+type);
+    if(!response.ok) throw new Error();
+
+    const data=await response.json();
+    analysis.innerHTML="";
+
+    analysis.appendChild(createElement(
+      "h3",
+      "",
+      isDuo?"🔥 DUOS DE BUTEURS":"💥 TRIOS DE BUTEURS"
+    ));
+
+    analysis.appendChild(createElement(
+      "p",
+      "small",
+      isDuo
+        ?"Deux joueurs du même match : buts cumulés."
+        :"Trois joueurs du même match : buts cumulés."
+    ));
+
+    if(!data.matchs||data.matchs.length===0){
+      analysis.appendChild(createElement(
+        "div",
+        "empty",
+        "Aucun match disponible pour construire les combinaisons."
+      ));
+      return;
+    }
+
+    data.matchs.forEach(matchData=>{
+      const match=matchData.match;
+      const combinations=matchData.combinaisons||[];
+
+      const matchCard=createElement("div","card");
+
+      matchCard.appendChild(createElement(
+        "div",
+        "match-title",
+        `${match.away||""} - ${match.home||""}`
+      ));
+
+      matchCard.appendChild(createElement(
+        "p",
+        "small",
+        `${match.awayName||""} contre ${match.homeName||""}`
+      ));
+
+      if(!combinations.length){
+        matchCard.appendChild(createElement(
+          "p",
+          "small",
+          "Pas assez de joueurs disponibles pour ce match."
+        ));
+        analysis.appendChild(matchCard);
+        return;
+      }
+
+      combinations.forEach((combo,index)=>{
+        const comboCard=createElement("div","player");
+
+        comboCard.appendChild(createElement(
+          "strong",
+          "",
+          (isDuo?"Duo ":"Trio ")+(index+1)
+        ));
+
+        (combo.joueurs||[]).forEach(player=>{
+          const playerLine=createElement("div","combo-player");
+          playerLine.appendChild(playerPhoto(player.headshot));
+
+          const info=createElement("div","combo-info");
+          info.appendChild(createElement(
+            "strong",
+            "",
+            player.nom
+          ));
+
+          info.appendChild(createElement(
+            "span",
+            "",
+            `${player.equipe} | ${player.buts10??0} buts sur 10 matchs`
+          ));
+
+          playerLine.appendChild(info);
+          comboCard.appendChild(playerLine);
+        });
+
+        const probabilities=createElement("div","forme");
+
+        probabilities.appendChild(createElement(
+          "div",
+          "badge-prob",
+          "+1,5 buts cumulés : "+(combo.probabilite15??0)+"%"
+        ));
+
+        probabilities.appendChild(createElement(
+          "div",
+          "badge-prob",
+          "+2,5 buts cumulés : "+(combo.probabilite25??0)+"%"
+        ));
+
+        comboCard.appendChild(probabilities);
+        matchCard.appendChild(comboCard);
+      });
+
+      analysis.appendChild(matchCard);
+    });
+
+  }catch(error){
+    analysis.textContent=
+      "Impossible de charger les Duos/Trios. Vérifie le serveur.";
+  }
+}
+
+// =====================================================
 // MODULE TIRS
+// =====================================================
+
 async function loadShots(){
   const analysis=document.getElementById("analysis");
   analysis.textContent="Chargement des meilleurs tireurs NHL...";
@@ -294,54 +551,57 @@ async function loadShots(){
       return;
     }
 
-    analysis.innerHTML="<p>🏒 Meilleurs tireurs NHL - Saison en cours</p>";
+    analysis.innerHTML="";
+    analysis.appendChild(createElement(
+      "p",
+      "",
+      "🏒 Meilleurs tireurs NHL - Saison en cours"
+    ));
 
     players.forEach(player=>{
-      const row=document.createElement("div");
-      row.className="player";
+      const row=createElement("div","player");
+      const head=createElement("div","player-head");
 
-      const head=document.createElement("div");
-      head.className="player-head";
+      const photo=playerPhoto(player.headshot);
 
-      const photo=document.createElement("img");
-      photo.src=player.id
-        ?"https://assets.nhle.com/mugs/nhl/latest/"+player.id+".png"
-        :"";
-      photo.alt="Photo du joueur";
-      photo.onerror=()=>{
-        photo.onerror=null;
-        photo.src="https://assets.nhle.com/mugs/nhl/default-skater.png";
-      };
+      const info=createElement("div","player-info");
 
-      const info=document.createElement("div");
-      info.className="player-info";
+      const name=createElement(
+        "strong",
+        "",
+        (player.firstName?.default||"")+" "+
+        (player.lastName?.default||"")
+      );
 
-      const name=document.createElement("strong");
-      name.textContent=(player.firstName?.default||"")+" "+(player.lastName?.default||"");
-
-      const team=document.createElement("p");
-      team.className="small";
-      team.textContent=player.teamAbbrev||"NHL";
+      const team=createElement(
+        "p",
+        "small",
+        player.teamAbbrev||"NHL"
+      );
 
       info.appendChild(name);
       info.appendChild(team);
 
-      const total=document.createElement("div");
-      total.className="goals";
-      total.textContent=(player.value??player.shots??0)+" tirs";
+      const total=createElement(
+        "div",
+        "goals",
+        (player.value??player.shots??0)+" tirs"
+      );
 
       head.appendChild(photo);
       head.appendChild(info);
       head.appendChild(total);
       row.appendChild(head);
 
-      const button=document.createElement("button");
-      button.className="analyse";
-      button.textContent="📊 Voir l'analyse des tirs";
+      const button=createElement(
+        "button",
+        "analyse",
+        "📊 Voir l'analyse des tirs"
+      );
+
       row.appendChild(button);
 
-      const details=document.createElement("div");
-      details.className="details";
+      const details=createElement("div","details");
       row.appendChild(details);
 
       button.onclick=async()=>{
@@ -368,12 +628,13 @@ async function loadShots(){
 
           details.innerHTML="";
 
-          const title=document.createElement("h3");
-          title.textContent="Analyse des tirs : "+name.textContent;
-          details.appendChild(title);
+          details.appendChild(createElement(
+            "h3",
+            "",
+            "Analyse des tirs : "+name.textContent
+          ));
 
-          const grid=document.createElement("div");
-          grid.className="stats-grid";
+          const grid=createElement("div","stats-grid");
 
           [
             [s5.tirs,"Tirs sur 5 matchs"],
@@ -383,56 +644,54 @@ async function loadShots(){
             [s5.regularite+"%","Régularité sur 5 matchs"],
             [s10.regularite+"%","Régularité sur 10 matchs"]
           ].forEach(item=>{
-            const box=document.createElement("div");
-            box.className="stat";
-
-            const number=document.createElement("strong");
-            number.textContent=item[0];
-
-            const label=document.createElement("span");
-            label.textContent=item[1];
-
-            box.appendChild(number);
-            box.appendChild(label);
+            const box=createElement("div","stat");
+            box.appendChild(createElement("strong","",item[0]));
+            box.appendChild(createElement("span","",item[1]));
             grid.appendChild(box);
           });
 
           details.appendChild(grid);
 
-          const form=document.createElement("div");
-          form.className="forme";
-          form.textContent="📈 "+s5.matchsAvecTirs+
+          details.appendChild(createElement(
+            "div",
+            "forme",
+            "📈 "+s5.matchsAvecTirs+
             " matchs avec au moins un tir sur 5, et "+
-            s10.matchsAvecTirs+" sur 10.";
-          details.appendChild(form);
+            s10.matchsAvecTirs+" sur 10."
+          ));
 
-          const chartTitle=document.createElement("h3");
-          chartTitle.textContent="Tirs match par match (10 derniers)";
-          details.appendChild(chartTitle);
+          details.appendChild(createElement(
+            "h3",
+            "",
+            "Tirs match par match (10 derniers)"
+          ));
 
-          const chart=document.createElement("div");
-          chart.className="chart";
-
+          const chart=createElement("div","chart");
           const matches=s10.derniersMatchs||[];
-          const max=Math.max(1,...matches.map(m=>Number(m.tirs)||0));
+          const max=Math.max(
+            1,
+            ...matches.map(m=>Number(m.tirs)||0)
+          );
 
           matches.slice().reverse().forEach(match=>{
-            const col=document.createElement("div");
-            col.className="bar-column";
+            const col=createElement("div","bar-column");
 
-            const value=document.createElement("div");
-            value.className="bar-value";
-            value.textContent=match.tirs;
+            col.appendChild(createElement(
+              "div",
+              "bar-value",
+              match.tirs
+            ));
 
-            const bar=document.createElement("div");
-            bar.className="bar";
-            bar.style.height=((Number(match.tirs)||0)/max*100)+"%";
+            const bar=createElement("div","bar");
+            bar.style.height=
+              ((Number(match.tirs)||0)/max*100)+"%";
 
-            const date=document.createElement("div");
-            date.className="bar-date";
-            date.textContent=match.date?match.date.slice(5):"";
+            const date=createElement(
+              "div",
+              "bar-date",
+              match.date?match.date.slice(5):""
+            );
 
-            col.appendChild(value);
             col.appendChild(bar);
             col.appendChild(date);
             chart.appendChild(col);
@@ -441,7 +700,8 @@ async function loadShots(){
           details.appendChild(chart);
 
         }catch(error){
-          details.textContent="Impossible de charger les statistiques de tirs. Vérifie le serveur.";
+          details.textContent=
+            "Impossible de charger les statistiques de tirs. Vérifie le serveur.";
         }
       };
 
@@ -449,11 +709,17 @@ async function loadShots(){
     });
 
   }catch(error){
-    analysis.textContent="Impossible de charger les meilleurs tireurs. Réessaie.";
+    analysis.textContent=
+      "Impossible de charger les meilleurs tireurs. Réessaie.";
   }
 }
 
+// =====================================================
+// DÉMARRAGE
+// =====================================================
+
 loadGames();
+
 </script>
 </body>
 </html>
