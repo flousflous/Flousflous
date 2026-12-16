@@ -29,7 +29,7 @@ async function nhlFetch(url) {
 }
 
 // =====================================================
-// MATCHS
+// MATCHS DU JOUR
 // =====================================================
 
 app.get("/api/score", async (req, res) => {
@@ -159,19 +159,19 @@ function calculateStats(games, numberOfGames, playerId) {
   const selected = games.slice(0, numberOfGames);
 
   const buts = selected.reduce(
-    (sum, game) => sum + (game.goals || 0), 0
+    (sum, game) => sum + (Number(game.goals) || 0), 0
   );
 
   const points = selected.reduce(
-    (sum, game) => sum + (game.points || 0), 0
+    (sum, game) => sum + (Number(game.points) || 0), 0
   );
 
   const tirs = selected.reduce(
-    (sum, game) => sum + (game.shots || 0), 0
+    (sum, game) => sum + (Number(game.shots) || 0), 0
   );
 
   const matchsAvecBut = selected.filter(
-    game => (game.goals || 0) > 0
+    game => (Number(game.goals) || 0) > 0
   ).length;
 
   return {
@@ -209,8 +209,8 @@ app.get("/api/joueur/:playerId", async (req, res) => {
       ),
       evolutionButs: games.slice(0, 10).reverse().map(game => ({
         date: game.gameDate,
-        buts: game.goals || 0,
-        points: game.points || 0
+        buts: Number(game.goals) || 0,
+        points: Number(game.points) || 0
       }))
     });
   } catch (error) {
@@ -231,9 +231,9 @@ app.get("/api/tirs/:playerId", async (req, res) => {
 
     res.json(games.map(game => ({
       date: game.gameDate,
-      tirs: game.shots || 0,
-      buts: game.goals || 0,
-      points: game.points || 0
+      tirs: Number(game.shots) || 0,
+      buts: Number(game.goals) || 0,
+      points: Number(game.points) || 0
     })));
   } catch (error) {
     console.error("Erreur tirs joueur :", error);
@@ -251,11 +251,11 @@ function calculateShots(games, numberOfGames, playerId) {
   const selected = games.slice(0, numberOfGames);
 
   const tirs = selected.reduce(
-    (sum, game) => sum + (game.shots || 0), 0
+    (sum, game) => sum + (Number(game.shots) || 0), 0
   );
 
   const matchsAvecTirs = selected.filter(
-    game => (game.shots || 0) > 0
+    game => (Number(game.shots) || 0) > 0
   ).length;
 
   return {
@@ -271,9 +271,9 @@ function calculateShots(games, numberOfGames, playerId) {
       : 0,
     derniersMatchs: selected.map(game => ({
       date: game.gameDate,
-      tirs: game.shots || 0,
-      buts: game.goals || 0,
-      points: game.points || 0
+      tirs: Number(game.shots) || 0,
+      buts: Number(game.goals) || 0,
+      points: Number(game.points) || 0
     }))
   };
 }
@@ -303,7 +303,7 @@ app.get("/api/tirs/:playerId/stats10", async (req, res) => {
 });
 
 // =====================================================
-// OUTILS POUR LES NOUVEAUX PRONOSTICS
+// OUTILS PRONOSTICS
 // =====================================================
 
 function factorielle(n) {
@@ -316,10 +316,8 @@ function factorielle(n) {
   return resultat;
 }
 
-// Probabilité théorique d'atteindre un nombre de buts.
-// seuil 2 = +1,5 ; seuil 3 = +2,5.
-function probabilitePoisson(moyenne, seuil) {
-  if (!Number.isFinite(moyenne) || moyenne <= 0) {
+function probabilitePoisson(moyenneButs, seuil) {
+  if (!Number.isFinite(moyenneButs) || moyenneButs <= 0) {
     return 0;
   }
 
@@ -327,8 +325,8 @@ function probabilitePoisson(moyenne, seuil) {
 
   for (let k = 0; k < seuil; k++) {
     cumul +=
-      Math.exp(-moyenne) *
-      Math.pow(moyenne, k) /
+      Math.exp(-moyenneButs) *
+      Math.pow(moyenneButs, k) /
       factorielle(k);
   }
 
@@ -369,32 +367,100 @@ function getTeamAbbrev(team) {
 }
 
 // =====================================================
-// RÉCUPÉRER LES MATCHS À VENIR OU EN COURS
+// NOUVEAU : RÉCUPÉRER LES MATCHS DU CALENDRIER NHL
 // =====================================================
 
+function transformerMatch(game) {
+  const home = getTeamAbbrev(game.homeTeam);
+  const away = getTeamAbbrev(game.awayTeam);
+
+  if (!home || !away) return null;
+
+  return {
+    gameId: game.id || game.gameId,
+    gameState: game.gameState || "FUT",
+    home,
+    away,
+    homeName:
+      game.homeTeam?.commonName?.default ||
+      game.homeTeam?.placeName?.default ||
+      home,
+    awayName:
+      game.awayTeam?.commonName?.default ||
+      game.awayTeam?.placeName?.default ||
+      away,
+    date: game.startTimeUTC || game.gameDate
+  };
+}
+
 async function getMatchsActifs() {
-  const data = await nhlFetch(
-    "https://api-web.nhle.com/v1/score/now"
-  );
+  const maintenant = Date.now();
+  const matchsTrouves = new Map();
 
-  const games = data.games || [];
+  // 1. Matchs du jour et matchs en cours.
+  try {
+    const score = await nhlFetch(
+      "https://api-web.nhle.com/v1/score/now"
+    );
 
-  return games
-    .filter(game => {
+    for (const game of (score.games || [])) {
       const state = String(game.gameState || "").toUpperCase();
 
-      return !["FINAL", "OFF"].includes(state);
-    })
-    .map(game => ({
-      gameId: game.id,
-      gameState: game.gameState,
-      home: getTeamAbbrev(game.homeTeam),
-      away: getTeamAbbrev(game.awayTeam),
-      homeName: game.homeTeam?.commonName?.default || game.homeTeam?.placeName?.default || "",
-      awayName: game.awayTeam?.commonName?.default || game.awayTeam?.placeName?.default || "",
-      date: game.startTimeUTC || game.gameDate
-    }))
-    .filter(game => game.home && game.away);
+      if (["FINAL", "OFF"].includes(state)) continue;
+
+      const match = transformerMatch(game);
+      if (match) {
+        matchsTrouves.set(String(match.gameId), match);
+      }
+    }
+  } catch (error) {
+    console.error("Erreur récupération score/now :", error.message);
+  }
+
+  // 2. Calendrier de la semaine : permet de trouver les prochains matchs.
+  try {
+    const schedule = await nhlFetch(
+      "https://api-web.nhle.com/v1/schedule/now"
+    );
+
+    const semaines = schedule.gameWeek || [];
+
+    for (const jour of semaines) {
+      for (const game of (jour.games || [])) {
+        const state = String(game.gameState || "").toUpperCase();
+
+        if (["FINAL", "OFF"].includes(state)) continue;
+
+        const match = transformerMatch(game);
+        if (!match) continue;
+
+        const dateMatch = new Date(match.date).getTime();
+
+        // On conserve les matchs à venir et les matchs commencés
+        // depuis moins de six heures.
+        if (
+          Number.isFinite(dateMatch) &&
+          dateMatch < maintenant - 6 * 60 * 60 * 1000
+        ) {
+          continue;
+        }
+
+        matchsTrouves.set(String(match.gameId), match);
+      }
+    }
+  } catch (error) {
+    console.error("Erreur récupération schedule/now :", error.message);
+  }
+
+  const result = Array.from(matchsTrouves.values());
+
+  result.sort((a, b) =>
+    new Date(a.date) - new Date(b.date)
+  );
+
+  console.log("Matchs disponibles pour les pronostics :", result.length);
+
+  return result;
 }
 
 // =====================================================
@@ -444,7 +510,7 @@ async function getJoueursDesMatchs(categorie) {
     })
     .filter(player => equipes.includes(player.equipe));
 
-  // Maximum 8 joueurs par équipe pour éviter trop de requêtes.
+  // Maximum 8 joueurs par équipe.
   const selection = [];
 
   for (const equipe of equipes) {
@@ -455,7 +521,6 @@ async function getJoueursDesMatchs(categorie) {
     );
   }
 
-  // Récupération des dix derniers matchs de chaque joueur.
   const joueursAvecStats = await Promise.all(
     selection.map(async player => {
       try {
@@ -468,16 +533,16 @@ async function getJoueursDesMatchs(categorie) {
           matchs5: derniers5.length,
           matchs10: derniers10.length,
           buts5: derniers5.reduce(
-            (sum, game) => sum + (game.goals || 0), 0
+            (sum, game) => sum + (Number(game.goals) || 0), 0
           ),
           buts10: derniers10.reduce(
-            (sum, game) => sum + (game.goals || 0), 0
+            (sum, game) => sum + (Number(game.goals) || 0), 0
           ),
           points5: derniers5.reduce(
-            (sum, game) => sum + (game.points || 0), 0
+            (sum, game) => sum + (Number(game.points) || 0), 0
           ),
           points10: derniers10.reduce(
-            (sum, game) => sum + (game.points || 0), 0
+            (sum, game) => sum + (Number(game.points) || 0), 0
           ),
           moyenneButs10: Number(
             moyenne(derniers10, "goals").toFixed(2)
@@ -490,7 +555,9 @@ async function getJoueursDesMatchs(categorie) {
         };
       } catch (error) {
         console.error(
-          "Erreur statistiques joueur", player.nom, error.message
+          "Erreur statistiques joueur",
+          player.nom,
+          error.message
         );
 
         return null;
@@ -606,7 +673,7 @@ function creerCombinaisons(joueurs, taille) {
 }
 
 // =====================================================
-// DUOS : 2 JOUEURS DU MÊME MATCH
+// DUOS
 // =====================================================
 
 app.get("/api/duos", async (req, res) => {
@@ -640,7 +707,7 @@ app.get("/api/duos", async (req, res) => {
 });
 
 // =====================================================
-// TRIOS : 3 JOUEURS DU MÊME MATCH
+// TRIOS
 // =====================================================
 
 app.get("/api/trios", async (req, res) => {
