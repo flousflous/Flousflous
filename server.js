@@ -11,62 +11,57 @@ app.get("/", (req, res) => {
 
 app.use(express.static(__dirname));
 
-// RÉCUPÉRATION DES DONNÉES NHL
 async function nhlFetch(url) {
   const response = await fetch(url);
-
   if (!response.ok) {
     throw new Error("Erreur API NHL : " + response.status);
   }
-
   return response.json();
 }
 
-// SCORES DES MATCHS
+// SCORES
 app.get("/api/score", async (req, res) => {
   try {
-    const data = await nhlFetch(
-      "https://api-web.nhle.com/v1/score/now"
-    );
-
-    res.json(data);
+    res.json(await nhlFetch("https://api-web.nhle.com/v1/score/now"));
   } catch (error) {
     console.error("Erreur scores :", error.message);
-    res.status(500).json({
-      error: "Impossible de récupérer les matchs"
-    });
+    res.status(500).json({ error: "Impossible de récupérer les matchs" });
   }
 });
 
-// CLASSEMENT DES BUTEURS
+// BUTEURS
 app.get("/api/buteurs", async (req, res) => {
   try {
-    const data = await nhlFetch(
+    res.json(await nhlFetch(
       "https://api-web.nhle.com/v1/skater-stats-leaders/current?categories=goals&limit=50"
-    );
-
-    res.json(data);
+    ));
   } catch (error) {
     console.error("Erreur buteurs :", error.message);
-    res.status(500).json({
-      error: "Impossible de récupérer les buteurs"
-    });
+    res.status(500).json({ error: "Impossible de récupérer les buteurs" });
   }
 });
 
-// CLASSEMENT DES POINTS
+// POINTS
 app.get("/api/points", async (req, res) => {
   try {
-    const data = await nhlFetch(
+    res.json(await nhlFetch(
       "https://api-web.nhle.com/v1/skater-stats-leaders/current?categories=points&limit=50"
-    );
-
-    res.json(data);
+    ));
   } catch (error) {
     console.error("Erreur points :", error.message);
-    res.status(500).json({
-      error: "Impossible de récupérer les points"
-    });
+    res.status(500).json({ error: "Impossible de récupérer les points" });
+  }
+});
+
+// MEILLEURS TIREURS
+app.get("/api/tireurs", async (req, res) => {
+  try {
+    res.json(await nhlFetch(
+      "https://api-web.nhle.com/v1/skater-stats-leaders/current?categories=shots&limit=50"
+    ));
+  } catch (error) {
+    console.error("Erreur tireurs :", error.message);
+    res.status(500).json({ error: "Impossible de récupérer les tireurs" });
   }
 });
 
@@ -76,57 +71,46 @@ async function getPlayerGames(playerId) {
     `https://api-web.nhle.com/v1/player/${playerId}/game-log/now`
   );
 
-  const games =
-    data.gameLog ||
-    data.seasonGameLog ||
-    data.gameLogs ||
-    [];
+  const games = data.gameLog || data.seasonGameLog || data.gameLogs || [];
 
-  return [...games].sort((a, b) => {
-    return new Date(b.gameDate) - new Date(a.gameDate);
-  });
+  return [...games].sort(
+    (a, b) => new Date(b.gameDate) - new Date(a.gameDate)
+  );
 }
 
-// CALCUL DES STATISTIQUES
+// CALCUL DES STATISTIQUES SUR 5 OU 10 MATCHS
 function calculateStats(games, numberOfGames, playerId) {
   const lastGames = games.slice(0, numberOfGames);
 
-  const totalGoals = lastGames.reduce(
-    (sum, game) => sum + (Number(game.goals) || 0),
-    0
+  const buts = lastGames.reduce(
+    (sum, game) => sum + (Number(game.goals) || 0), 0
   );
 
-  const totalPoints = lastGames.reduce(
-    (sum, game) => sum + (Number(game.points) || 0),
-    0
+  const points = lastGames.reduce(
+    (sum, game) => sum + (Number(game.points) || 0), 0
   );
 
-  const totalShots = lastGames.reduce(
-    (sum, game) => sum + (Number(game.shots) || 0),
-    0
+  const tirs = lastGames.reduce(
+    (sum, game) => sum + (Number(game.shots) || 0), 0
   );
 
-  const gamesWithGoal = lastGames.filter(
+  const matchsAvecBut = lastGames.filter(
     game => Number(game.goals) > 0
   ).length;
 
   return {
     playerId: String(playerId),
     matchs: lastGames.length,
-    buts: totalGoals,
-    points: totalPoints,
-    tirs: totalShots,
-
-    matchsAvecBut: gamesWithGoal,
-
+    buts,
+    points,
+    tirs,
+    matchsAvecBut,
     moyenneTirs: lastGames.length
-      ? Number((totalShots / lastGames.length).toFixed(2))
+      ? Number((tirs / lastGames.length).toFixed(2))
       : 0,
-
     regularite: lastGames.length
-      ? Math.round((gamesWithGoal / lastGames.length) * 100)
+      ? Math.round((matchsAvecBut / lastGames.length) * 100)
       : 0,
-
     derniersMatchs: lastGames.map(game => ({
       date: game.gameDate,
       adversaire: game.opponentAbbrev || "",
@@ -137,15 +121,13 @@ function calculateStats(games, numberOfGames, playerId) {
   };
 }
 
-// ANALYSE COMPLÈTE D'UN JOUEUR
+// ANALYSE D'UN JOUEUR : BUTS ET POINTS
 app.get("/api/joueur/:playerId", async (req, res) => {
   try {
     const { playerId } = req.params;
 
     if (!/^\d+$/.test(playerId)) {
-      return res.status(400).json({
-        error: "Identifiant joueur invalide"
-      });
+      return res.status(400).json({ error: "Identifiant joueur invalide" });
     }
 
     const games = await getPlayerGames(playerId);
@@ -166,7 +148,6 @@ app.get("/api/joueur/:playerId", async (req, res) => {
       statistiques10,
       evolutionButs
     });
-
   } catch (error) {
     console.error("Erreur analyse joueur :", error.message);
     res.status(500).json({
@@ -181,9 +162,7 @@ app.get("/api/tirs/:playerId", async (req, res) => {
     const { playerId } = req.params;
 
     if (!/^\d+$/.test(playerId)) {
-      return res.status(400).json({
-        error: "Identifiant invalide"
-      });
+      return res.status(400).json({ error: "Identifiant invalide" });
     }
 
     const games = await getPlayerGames(playerId);
@@ -193,22 +172,18 @@ app.get("/api/tirs/:playerId", async (req, res) => {
       adversaire: game.opponentAbbrev || "",
       tirs: Number(game.shots) || 0
     })));
-
   } catch (error) {
-    console.error("Erreur tirs :", error.message);
-    res.status(500).json({
-      error: "Impossible de récupérer les tirs"
-    });
+    console.error("Erreur historique tirs :", error.message);
+    res.status(500).json({ error: "Impossible de récupérer les tirs" });
   }
 });
 
-// STATISTIQUES DES TIRS SUR 5 OU 10 MATCHS
+// CALCUL DES STATISTIQUES DE TIRS
 function calculateShots(games, numberOfGames, playerId) {
   const lastGames = games.slice(0, numberOfGames);
 
   const total = lastGames.reduce(
-    (sum, game) => sum + (Number(game.shots) || 0),
-    0
+    (sum, game) => sum + (Number(game.shots) || 0), 0
   );
 
   const gamesWithShots = lastGames.filter(
@@ -219,17 +194,13 @@ function calculateShots(games, numberOfGames, playerId) {
     playerId: String(playerId),
     matchs: lastGames.length,
     tirs: total,
-
     moyenneTirs: lastGames.length
       ? Number((total / lastGames.length).toFixed(2))
       : 0,
-
     matchsAvecTir: gamesWithShots,
-
     regularite: lastGames.length
       ? Math.round((gamesWithShots / lastGames.length) * 100)
       : 0,
-
     derniersMatchs: lastGames.map(game => ({
       date: game.gameDate,
       adversaire: game.opponentAbbrev || "",
@@ -244,20 +215,14 @@ app.get("/api/tirs/:playerId/stats5", async (req, res) => {
     const { playerId } = req.params;
 
     if (!/^\d+$/.test(playerId)) {
-      return res.status(400).json({
-        error: "Identifiant invalide"
-      });
+      return res.status(400).json({ error: "Identifiant invalide" });
     }
 
     const games = await getPlayerGames(playerId);
-
     res.json(calculateShots(games, 5, playerId));
-
   } catch (error) {
     console.error("Erreur tirs 5 matchs :", error.message);
-    res.status(500).json({
-      error: "Erreur calcul tirs sur 5 matchs"
-    });
+    res.status(500).json({ error: "Erreur calcul tirs sur 5 matchs" });
   }
 });
 
@@ -267,24 +232,17 @@ app.get("/api/tirs/:playerId/stats10", async (req, res) => {
     const { playerId } = req.params;
 
     if (!/^\d+$/.test(playerId)) {
-      return res.status(400).json({
-        error: "Identifiant invalide"
-      });
+      return res.status(400).json({ error: "Identifiant invalide" });
     }
 
     const games = await getPlayerGames(playerId);
-
     res.json(calculateShots(games, 10, playerId));
-
   } catch (error) {
     console.error("Erreur tirs 10 matchs :", error.message);
-    res.status(500).json({
-      error: "Erreur calcul tirs sur 10 matchs"
-    });
+    res.status(500).json({ error: "Erreur calcul tirs sur 10 matchs" });
   }
 });
 
-// DÉMARRAGE DU SERVEUR
 app.listen(PORT, () => {
   console.log("FlousFlous running on port " + PORT);
 });
