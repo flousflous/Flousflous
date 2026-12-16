@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -305,8 +304,14 @@ async function loadShots(){
       head.className="player-head";
 
       const photo=document.createElement("img");
-      photo.src=player.headshot||"";
+      photo.src=player.id
+        ?"https://assets.nhle.com/mugs/nhl/latest/"+player.id+".png"
+        :"";
       photo.alt="Photo du joueur";
+      photo.onerror=()=>{
+        photo.onerror=null;
+        photo.src="https://assets.nhle.com/mugs/nhl/default-skater.png";
+      };
 
       const info=document.createElement("div");
       info.className="player-info";
@@ -396,9 +401,9 @@ async function loadShots(){
 
           const form=document.createElement("div");
           form.className="forme";
-          form.textContent="📈 "+s5.matchsAvecTir+
+          form.textContent="📈 "+s5.matchsAvecTirs+
             " matchs avec au moins un tir sur 5, et "+
-            s10.matchsAvecTir+" sur 10.";
+            s10.matchsAvecTirs+" sur 10.";
           details.appendChild(form);
 
           const chartTitle=document.createElement("h3");
