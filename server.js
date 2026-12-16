@@ -36,7 +36,6 @@ app.get("/api/buteurs", async (req, res) => {
   } catch (error) {
     res.status(500).json({ error: "Impossible de récupérer les buteurs" });
   }
-});
 
 app.get("/api/joueur/:id", async (req, res) => {
   try {
