@@ -8,7 +8,24 @@
 body{margin:0;background:#101827;color:white;font-family:Arial,sans-serif;padding:16px}
 h1{text-align:center;color:#38bdf8}
 h2,h3{color:#38bdf8}
-.menu{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.menu{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  grid-template-areas:
+    "buteurs points"
+    "buteur15 point15"
+    "tirs duos"
+    "trios autres";
+  gap:10px
+}
+.menu button:nth-child(1){grid-area:buteurs}
+.menu button:nth-child(2){grid-area:points}
+.menu button:nth-child(3){grid-area:tirs}
+.menu button:nth-child(4){grid-area:buteur15}
+.menu button:nth-child(5){grid-area:point15}
+.menu button:nth-child(6){grid-area:duos}
+.menu button:nth-child(7){grid-area:trios}
+.menu button:nth-child(8){grid-area:autres}
 button{background:#243449;color:white;border:1px solid #38bdf8;padding:12px;border-radius:9px;font-weight:bold;cursor:pointer}
 .card,.player{background:#1e293b;padding:14px;margin:12px 0;border-radius:10px}
 .small{color:#aab8ca;font-size:13px}
@@ -98,12 +115,12 @@ function getPlayerId(player){
 function getPlayerName(player){
   const first=player.firstName?.default||player.firstName||"";
   const last=player.lastName?.default||player.lastName||"";
-  return player.nom||player.name||`${first} ${last}`.trim()||"Joueur NHL";
+  return player.nom||player.name||player.skaterFullName||`${first} ${last}`.trim()||"Joueur NHL";
 }
 
 function getPlayersArray(data){
   if(Array.isArray(data)) return data;
-  return data.players||data.buteurs||data.points||data.data||data.skaterStats||[];
+  return data.players||data.buteurs||data.goals||data.points||data.data||data.skaterStats||[];
 }
 
 // =====================================================
@@ -474,11 +491,15 @@ async function loadShots(){
     players.forEach(player=>{
       const row=createElement("div","player");
       const head=createElement("div","player-head");
-      const photo=playerPhoto(player.headshot);
-      const info=createElement("div","player-info");
 
+      const id=getPlayerId(player);
+      const photoUrl=player.headshot||
+        (id?"https://assets.nhle.com/mugs/nhl/latest/"+id+".png":"");
+      const photo=playerPhoto(photoUrl);
+
+      const info=createElement("div","player-info");
       const name=createElement("strong","",getPlayerName(player));
-      const team=createElement("p","small",player.teamAbbrev||"NHL");
+      const team=createElement("p","small",player.teamAbbrev||player.team||"NHL");
       info.appendChild(name);
       info.appendChild(team);
 
@@ -505,7 +526,7 @@ async function loadShots(){
         details.textContent="Chargement des tirs...";
 
         try{
-          const id=getPlayerId(player);
+          if(!id) throw new Error("Identifiant joueur manquant");
           const [r5,r10]=await Promise.all([
             fetch("/api/tirs/"+id+"/stats5"),
             fetch("/api/tirs/"+id+"/stats10")
