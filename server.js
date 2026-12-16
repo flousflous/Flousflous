@@ -38,6 +38,43 @@ app.get("/api/buteurs", async (req, res) => {
   }
 });
 
+app.get("/api/joueur/:id", async (req, res) => {
+  try {
+    const id = req.params.id;
+
+    if (!/^\d+$/.test(id)) {
+      return res.status(400).json({ error: "Identifiant invalide" });
+    }
+
+    const response = await fetch(
+      `https://api-web.nhle.com/v1/player/${id}/game-log/now`
+    );
+
+    if (!response.ok) {
+      return res.status(response.status).json({
+        error: "Statistiques du joueur indisponibles"
+      });
+    }
+
+    const data = await response.json();
+    const games = Array.isArray(data.gameLog) ? data.gameLog : [];
+
+    games.sort((a, b) =>
+      new Date(b.gameDate) - new Date(a.gameDate)
+    );
+
+    res.json({
+      playerId: id,
+      derniersMatchs: games.slice(0, 10)
+    });
+
+  } catch (error) {
+    res.status(500).json({
+      error: "Impossible de récupérer les statistiques"
+    });
+  }
+});
+
 app.listen(PORT, () => {
   console.log("FlousFlous running on port " + PORT);
 });
