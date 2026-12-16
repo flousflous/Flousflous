@@ -1,636 +1,212 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlousFlous - Pronostics NHL</title>
+<style>
+:root{--bg:#0b1220;--panel:#131f32;--panel2:#1a2940;--line:#263954;--txt:#eef5ff;--muted:#9db0c9;--blue:#38bdf8;--green:#34d399;--orange:#fbbf24;--red:#fb7185}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(180deg,#0b1220,#101b2c);color:var(--txt);font-family:Arial,sans-serif;padding:16px}
+.wrap{max-width:1150px;margin:auto}
+header{text-align:center;padding:12px 0 18px}
+h1{margin:0;color:var(--blue);font-size:30px;letter-spacing:.5px}
+.subtitle{color:var(--muted);margin-top:7px;font-size:13px}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:14px 0}
+button,select{background:var(--panel2);border:1px solid var(--line);color:var(--txt);padding:11px 14px;border-radius:10px;font-weight:700;cursor:pointer}
+button.active,button:hover{background:#075985;border-color:var(--blue)}
+button:disabled{opacity:.5;cursor:wait}
+.status{color:var(--muted);font-size:13px;text-align:center;min-height:20px;margin:8px}
+.tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;margin:18px 0}
+.tab{width:100%;min-height:43px}
+.section{display:none}
+.section.active{display:block}
+.section-title{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:20px 0 12px}
+h2{font-size:21px;color:var(--blue);margin:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:13px;box-shadow:0 6px 20px #0002}
+.cardhead{display:flex;gap:12px;align-items:center}
+.photo{width:62px;height:62px;border-radius:50%;object-fit:cover;background:#263954;border:2px solid #385575;flex-shrink:0}
+.name{font-weight:800;font-size:16px}
+.team{font-size:12px;color:var(--muted);margin-top:4px}
+.tag{display:inline-block;background:#12344a;color:#7dd3fc;padding:4px 8px;border-radius:20px;font-size:11px;margin-top:6px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-top:12px}
+.stat{background:var(--panel2);border-radius:8px;padding:8px;text-align:center}
+.stat b{display:block;font-size:17px;color:var(--green)}
+.stat small{color:var(--muted);font-size:10px}
+.prob{margin-top:10px;color:var(--orange);font-size:13px;font-weight:bold}
+.empty,.error{background:var(--panel);border:1px dashed var(--line);padding:20px;border-radius:12px;color:var(--muted);text-align:center}
+.match{font-size:12px;color:var(--muted);margin-top:8px}
+footer{text-align:center;color:#71849e;font-size:11px;margin:30px 0 12px}
+@media(max-width:480px){body{padding:10px}h1{font-size:25px}.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>🏒 FLOUSFLOUS</h1>
+<div class="subtitle">Assistant de pronostics NHL · Analyse et statistiques · Aucun pari automatique</div>
+</header>
 
-const express = require("express");
-const path = require("path");
+<div class="toolbar">
+<button id="refreshBtn" onclick="refreshAll()">↻ Actualiser les données</button>
+<select id="daySelect" aria-label="Journée">
+<option value="today">Matchs du jour</option>
+</select>
+</div>
+<div id="status" class="status">Prêt à charger les données.</div>
 
-const app = express();
-const PORT = process.env.PORT || 3000;
-const SAISON = "20262027";
-const TYPE_MATCH = 2;
+<nav class="tabs" aria-label="Rubriques">
+<button class="tab active" data-tab="buteurs">🎯 Buteurs</button>
+<button class="tab" data-tab="points">⭐ Points</button>
+<button class="tab" data-tab="passeurs">🅰️ Passeurs</button>
+<button class="tab" data-tab="defenseurs">🛡️ Défenseurs</button>
+<button class="tab" data-tab="duos">👥 Duos</button>
+<button class="tab" data-tab="trios">🔥 Trios</button>
+<button class="tab" data-tab="plus15">➕ Plus de 1,5</button>
+<button class="tab" data-tab="matchs">🏒 Matchs</button>
+</nav>
 
-app.use(express.json());
-app.use(express.static(__dirname));
+<section id="buteurs" class="section active">
+<div class="section-title"><h2>🎯 Pronostics buteurs</h2></div><div id="content-buteurs" class="grid"></div>
+</section>
+<section id="points" class="section">
+<div class="section-title"><h2>⭐ Pronostics points</h2></div><div id="content-points" class="grid"></div>
+</section>
+<section id="passeurs" class="section">
+<div class="section-title"><h2>🅰️ Pronostics passeurs</h2></div><div id="content-passeurs" class="grid"></div>
+</section>
+<section id="defenseurs" class="section">
+<div class="section-title"><h2>🛡️ Défenseurs</h2></div><div id="content-defenseurs" class="grid"></div>
+</section>
+<section id="duos" class="section">
+<div class="section-title"><h2>👥 Duos de buteurs</h2></div><div id="content-duos" class="grid"></div>
+</section>
+<section id="trios" class="section">
+<div class="section-title"><h2>🔥 Trios de buteurs</h2></div><div id="content-trios" class="grid"></div>
+</section>
+<section id="plus15" class="section">
+<div class="section-title"><h2>➕ Sélection +1,5 but</h2></div>
+<div class="empty" id="plus15-note">Rubrique séparée : elle ne remplace pas les pronostics buteurs ou points. Chargement des données disponibles…</div>
+<div id="content-plus15" class="grid"></div>
+</section>
+<section id="matchs" class="section">
+<div class="section-title"><h2>🏒 Matchs et buts estimés</h2></div><div id="content-matchs" class="grid"></div>
+</section>
 
-app.get("/", (req, res) => {
-  res.sendFile(path.join(__dirname, "index.html"));
-});
+<footer>FlousFlous · Les statistiques sont indicatives et ne garantissent aucun résultat.</footer>
+</div>
+<script>
+const ENDPOINTS={
+  buteurs:"/api/pronostics/buteurs",
+  points:"/api/pronostics/points",
+  passeurs:"/api/passeur",
+  defenseurs:"/api/defenseurs",
+  duos:"/api/duos",
+  trios:"/api/trios",
+  matchs:"/api/matchs/buts"
+};
+const $=id=>document.getElementById(id);
+let cache={};
 
-// =====================================================
-// OUTILS NHL
-// =====================================================
+document.querySelectorAll(".tab").forEach(btn=>btn.addEventListener("click",()=>{
+  document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b===btn));
+  document.querySelectorAll(".section").forEach(s=>s.classList.toggle("active",s.id===btn.dataset.tab));
+}));
 
-async function nhlFetch(url) {
-  const response = await fetch(url, {
-    headers: { "User-Agent": "FlousFlous/1.0" }
-  });
-
-  if (!response.ok) {
-    throw new Error(`Erreur NHL : ${response.status}`);
-  }
-
-  return response.json();
+function first(obj,keys,fallback="—"){
+  for(const k of keys){const v=obj?.[k];if(v!==undefined&&v!==null&&v!=="")return v;}
+  return fallback;
 }
-
-function valeurNom(value) {
-  if (!value) return "";
-  if (typeof value === "string") return value;
-  return value.default || value.fr || Object.values(value)[0] || "";
+function arr(data){
+  if(Array.isArray(data))return data;
+  for(const k of ["joueurs","pronostics","resultats","data","leaders","combinaisons","matchs","duos","trios","buteurs","points"])
+    if(Array.isArray(data?.[k]))return data[k];
+  return [];
 }
-
-function nomJoueur(player) {
-  return [
-    valeurNom(player.firstName),
-    valeurNom(player.lastName)
-  ].filter(Boolean).join(" ");
+function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function photoOf(p){
+  return first(p,["photo","headshot","image","imageUrl","urlPhoto"],"");
 }
-
-function abbrevEquipe(player) {
-  const value =
-    player.teamAbbrevs ||
-    player.teamAbbrev ||
-    player.teamAbbreviation ||
-    "";
-
-  if (Array.isArray(value)) return value[0] || "";
-  return String(value).split(",")[0].trim();
+function statsBlock(p){
+  const s5=p.statistiques5||p.stats5||{};
+  const s10=p.statistiques10||p.stats10||{};
+  const games=first(s5,["matchs"],first(p,["matchs5"],"—"));
+  const goals=first(s5,["buts"],first(p,["buts5","buts"],"—"));
+  const points=first(s5,["points"],first(p,["points5","points"],"—"));
+  const shots=first(s5,["tirs"],first(p,["tirs5","tirs"],"—"));
+  const rate=first(s5,["regularite","tauxReussite"],first(p,["regularite"],"—"));
+  const g10=first(s10,["buts"],first(p,["buts10"],"—"));
+  return `<div class="stats">
+    <div class="stat"><b>${esc(goals)}</b><small>Buts / 5 matchs</small></div>
+    <div class="stat"><b>${esc(points)}</b><small>Points / 5 matchs</small></div>
+    <div class="stat"><b>${esc(shots)}</b><small>Tirs / 5 matchs</small></div>
+  </div><div class="match">Matchs analysés : ${esc(games)} · Buts sur 10 matchs : ${esc(g10)} · Régularité : ${esc(rate)}${String(rate).includes("%")?"":"%"}</div>`;
 }
-
-function photoJoueur(playerId, equipe) {
-  return `https://assets.nhle.com/mugs/nhl/${SAISON}/${equipe || "NHL"}/${playerId}.png`;
+function playerCard(p,kind){
+  const name=first(p,["nom","nomJoueur","playerName","skaterFullName","fullName","name"],"Joueur NHL");
+  const team=first(p,["equipe","team","teamAbbrev","club"],"");
+  const img=photoOf(p);
+  const title=kind==="duos"?"Duo":kind==="trios"?"Trio":kind==="plus15"?"+1,5":kind;
+  const prob=first(p,["probabilite15","probabilite","probability","chance"],"");
+  return `<article class="card"><div class="cardhead">
+    ${img?`<img class="photo" src="${esc(img)}" alt="" onerror="this.style.display='none'">`:`<div class="photo"></div>`}
+    <div><div class="name">${esc(name)}</div><div class="team">${esc(team)}</div><span class="tag">${esc(title)}</span></div>
+  </div>${statsBlock(p)}${prob!==""?`<div class="prob">Probabilité estimée : ${esc(prob)}${String(prob).includes("%")?"":"%"}</div>`:""}</article>`;
 }
-
-function nombre(value) {
-  const n = Number(value);
-  return Number.isFinite(n) ? n : 0;
+function comboCard(c,kind){
+  const players=arr(c).length?arr(c):(c.joueurs||c.players||c.selection||[]);
+  const names=Array.isArray(players)?players.map(p=>typeof p==="string"?p:first(p,["nom","nomJoueur","name","playerName"],"Joueur")).join(" + "):"";
+  const label=first(c,["nom","combinaison","label","match"],names||"Combinaison");
+  const prob=first(c,["probabilite15","probabilite","probability"],"");
+  const avg=first(c,["moyenneButs","butsMoyens","totalMoyen"],"");
+  return `<article class="card"><div class="name">${esc(label)}</div><span class="tag">${kind==="duos"?"2 joueurs":"3 joueurs"}</span>
+  ${players.length?`<div class="match">${players.map(p=>typeof p==="string"?esc(p):esc(first(p,["nom","nomJoueur","name"],"Joueur"))).join(" · ")}</div>`:""}
+  <div class="stats"><div class="stat"><b>${esc(avg)}</b><small>Moyenne buts</small></div><div class="stat"><b>${esc(prob)}</b><small>Probabilité +1,5</small></div><div class="stat"><b>${players.length||"—"}</b><small>Joueurs</small></div></div></article>`;
 }
-
-function moyenne(games, stat) {
-  if (!games.length) return 0;
-  return games.reduce((sum, game) => sum + nombre(game[stat]), 0) / games.length;
+async function load(key,url){
+  const target=$("content-"+key);
+  target.innerHTML='<div class="empty">Chargement…</div>';
+  try{
+    const r=await fetch(url,{cache:"no-store"});
+    if(!r.ok)throw new Error("Erreur HTTP "+r.status);
+    const data=await r.json();cache[key]=data;
+    const items=arr(data);
+    if(!items.length){target.innerHTML='<div class="empty">Aucune donnée disponible pour cette rubrique.</div>';return;}
+    target.innerHTML=items.map(x=>(key==="duos"||key==="trios")?comboCard(x,key):playerCard(x,key)).join("");
+  }catch(e){target.innerHTML=`<div class="error">Impossible de charger cette rubrique.<br><small>${esc(e.message)}</small></div>`;}
 }
-
-function frequence(games, stat, seuil) {
-  if (!games.length) return 0;
-  const reussites = games.filter(game => nombre(game[stat]) >= seuil).length;
-  return Math.round((reussites / games.length) * 100);
+async function loadPlus15(){
+  const target=$("content-plus15"),note=$("plus15-note");
+  target.innerHTML="";
+  try{
+    const r=await fetch("/api/pronostics/buteurs15",{cache:"no-store"});
+    if(!r.ok)throw new Error("endpoint indisponible");
+    const data=await r.json(),items=arr(data);
+    if(!items.length)throw new Error("aucune sélection retournée");
+    note.style.display="none";target.innerHTML=items.map(x=>playerCard(x,"plus15")).join("");
+  }catch(_){
+    note.textContent="La rubrique +1,5 est bien séparée dans l’interface, mais le serveur actuel ne fournit pas encore de données dédiées à ce marché. Les rubriques Buteurs et Points restent indépendantes.";
+    note.style.display="block";
+  }
 }
-
-function statsJoueur(games, limite) {
-  const derniers = games.slice(0, limite);
-  const matchs = derniers.length;
-
-  const buts = derniers.reduce((s, g) => s + nombre(g.goals), 0);
-  const passes = derniers.reduce((s, g) => s + nombre(g.assists), 0);
-  const points = derniers.reduce((s, g) => s + nombre(g.points), 0);
-  const tirs = derniers.reduce((s, g) => s + nombre(g.shots), 0);
-
-  return {
-    matchs,
-    buts,
-    passes,
-    points,
-    tirs,
-    moyenneButs: Number(moyenne(derniers, "goals").toFixed(2)),
-    moyennePasses: Number(moyenne(derniers, "assists").toFixed(2)),
-    moyennePoints: Number(moyenne(derniers, "points").toFixed(2)),
-    moyenneTirs: Number(moyenne(derniers, "shots").toFixed(2)),
-    buteur15: frequence(derniers, "goals", 2),
-    points15: frequence(derniers, "points", 2),
-    passeur15: frequence(derniers, "assists", 2),
-    matchsAvecBut: derniers.filter(g => nombre(g.goals) >= 1).length,
-    regulariteButs: frequence(derniers, "goals", 1)
-  };
+async function loadMatches(){
+  const target=$("content-matchs");target.innerHTML='<div class="empty">Chargement…</div>';
+  try{
+    const r=await fetch("/api/matchs/buts",{cache:"no-store"});if(!r.ok)throw new Error("Erreur HTTP "+r.status);
+    const items=arr(await r.json());
+    if(!items.length){target.innerHTML='<div class="empty">Aucun match disponible.</div>';return;}
+    target.innerHTML=items.map(m=>`<article class="card"><div class="name">${esc(first(m,["match","affiche","nom"],first(m,["domicile","homeTeam","equipeDomicile"],"Équipe domicile")+" - "+first(m,["exterieur","awayTeam","equipeExterieure"],"Équipe extérieur")))}</div><div class="stats"><div class="stat"><b>${esc(first(m,["moyenneDomicile","butsDomicile","homeGoals"],"—"))}</b><small>Domicile</small></div><div class="stat"><b>${esc(first(m,["totalEstime","moyenneTotale","butsEstimes"],"—"))}</b><small>Total estimé</small></div><div class="stat"><b>${esc(first(m,["moyenneExterieur","butsExterieur","awayGoals"],"—"))}</b><small>Extérieur</small></div></div></article>`).join("");
+  }catch(e){target.innerHTML=`<div class="error">Impossible de charger les matchs.<br><small>${esc(e.message)}</small></div>`;}
 }
-
-async function getPlayerGames(playerId) {
-  const data = await nhlFetch(
-    `https://api-web.nhle.com/v1/player/${playerId}/game-log/now`
-  );
-
-  return (data.gameLog || [])
-    .sort((a, b) => String(b.gameDate).localeCompare(String(a.gameDate)));
+async function refreshAll(){
+  const btn=$("refreshBtn");btn.disabled=true;$("status").textContent="Actualisation des pronostics…";
+  await Promise.all(Object.entries(ENDPOINTS).map(([k,u])=>k==="matchs"?loadMatches():load(k,u)));
+  await loadPlus15();
+  $("status").textContent="Actualisation terminée. Certaines rubriques peuvent être vides si aucun match n’est disponible.";
+  btn.disabled=false;
 }
-
-async function getPlayerAnalysis(playerId) {
-  const games = await getPlayerGames(playerId);
-
-  return {
-    statistiques5: statsJoueur(games, 5),
-    statistiques10: statsJoueur(games, 10),
-    evolutionButs: games.slice(0, 10).reverse().map(game => ({
-      date: game.gameDate,
-      buts: nombre(game.goals),
-      points: nombre(game.points),
-      passes: nombre(game.assists)
-    }))
-  };
-}
-
-// =====================================================
-// MATCHS DU JOUR ET MATCHS À VENIR
-// =====================================================
-
-function transformerMatch(game) {
-  const home = game.homeTeam || {};
-  const away = game.awayTeam || {};
-
-  return {
-    gameId: game.id || game.gameId,
-    gameState: game.gameState || game.gameScheduleState || "",
-    date: game.startTimeUTC || game.gameDate || "",
-    homeTeam: home.abbrev || home.teamAbbrev || "",
-    awayTeam: away.abbrev || away.teamAbbrev || "",
-    homeName: valeurNom(home.name) || home.commonName?.default || home.abbrev || "",
-    awayName: valeurNom(away.name) || away.commonName?.default || away.abbrev || "",
-    homeScore: nombre(home.score),
-    awayScore: nombre(away.score)
-  };
-}
-
-async function getMatchsActifs() {
-  const [scoreData, scheduleData] = await Promise.all([
-    nhlFetch("https://api-web.nhle.com/v1/score/now").catch(() => ({})),
-    nhlFetch("https://api-web.nhle.com/v1/schedule/now").catch(() => ({}))
-  ]);
-
-  const matchs = new Map();
-
-  for (const game of scoreData.games || []) {
-    const item = transformerMatch(game);
-    if (item.gameId) matchs.set(item.gameId, item);
-  }
-
-  for (const week of scheduleData.gameWeek || []) {
-    for (const game of week.games || []) {
-      const item = transformerMatch(game);
-      if (item.gameId && !matchs.has(item.gameId)) {
-        matchs.set(item.gameId, item);
-      }
-    }
-  }
-
-  return [...matchs.values()].filter(match => {
-    const state = String(match.gameState).toUpperCase();
-    return !["FINAL", "OFF"].includes(state) &&
-      match.homeTeam && match.awayTeam;
-  });
-}
-
-// =====================================================
-// CLASSEMENTS NHL
-// =====================================================
-
-async function getLeaders(sort, limit = 50) {
-  const data = await nhlFetch(
-    `https://api-web.nhle.com/v1/sk skater-stats-leaders/current?categories=${sort}&limit=${limit}`
-      .replace("sk skater", "skater")
-  );
-
-  const key = sort === "points" ? "points" : sort;
-  return data[key] || data;
-}
-
-app.get("/api/score", async (req, res) => {
-  try {
-    const data = await nhlFetch("https://api-web.nhle.com/v1/score/now");
-    res.json(data);
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-app.get("/api/buteurs", async (req, res) => {
-  try {
-    res.json(await getLeaders("goals"));
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-app.get("/api/points", async (req, res) => {
-  try {
-    res.json(await getLeaders("points"));
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// =====================================================
-// STATISTIQUES DES JOUEURS
-// =====================================================
-
-app.get("/api/joueur/:playerId", async (req, res) => {
-  try {
-    res.json(await getPlayerAnalysis(req.params.playerId));
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// =====================================================
-// JOUEURS DES MATCHS À VENIR
-// =====================================================
-
-async function getJoueursDesMatchs(categorie = "goals") {
-  const matchs = await getMatchsActifs();
-
-  if (!matchs.length) return [];
-
-  const data = await nhlFetch(
-    `https://api.nhle.com/stats/rest/en/skater/summary?isAggregate=true&isGame=false&cayenneExp=seasonId%3D${SAISON}%20and%20gameTypeId%3D${TYPE_MATCH}&sort=${categorie}&dir=desc&limit=500`
-  );
-
-  const lignes = data.data || [];
-  const equipesActives = new Set();
-
-  matchs.forEach(match => {
-    equipesActives.add(match.homeTeam);
-    equipesActives.add(match.awayTeam);
-  });
-
-  const joueurs = lignes
-    .map(player => {
-      const id = player.playerId;
-      const equipe = abbrevEquipe(player);
-
-      return {
-        id,
-        playerId: id,
-        nom: nomJoueur(player),
-        name: nomJoueur(player),
-        equipe,
-        team: equipe,
-        position: player.positionCode || player.position || "",
-        butsSaison: nombre(player.goals),
-        passesSaison: nombre(player.assists),
-        pointsSaison: nombre(player.points),
-        tirsSaison: nombre(player.shots),
-        photo: id ? photoJoueur(id, equipe) : ""
-      };
-    })
-    .filter(player =>
-      player.id &&
-      player.nom &&
-      equipesActives.has(player.equipe)
-    );
-
-  const selection = [];
-
-  for (const match of matchs) {
-    const joueursMatch = joueurs.filter(player =>
-      player.equipe === match.homeTeam ||
-      player.equipe === match.awayTeam
-    );
-
-    const parEquipe = [];
-
-    for (const equipe of [match.homeTeam, match.awayTeam]) {
-      const joueursEquipe = joueursMatch
-        .filter(player => player.equipe === equipe)
-        .slice(0, 12);
-
-      parEquipe.push(...joueursEquipe);
-    }
-
-    selection.push(...parEquipe.map(player => ({
-      ...player,
-      match
-    })));
-  }
-
-  const uniques = [...new Map(selection.map(p => [p.id, p])).values()];
-
-  const analyses = await Promise.all(
-    uniques.map(async player => {
-      try {
-        const games = await getPlayerGames(player.id);
-        const stats5 = statsJoueur(games, 5);
-        const stats10 = statsJoueur(games, 10);
-
-        return {
-          ...player,
-          stats5,
-          stats10,
-          buts5: stats5.buts,
-          buts10: stats10.buts,
-          moyenneButs5: stats5.moyenneButs,
-          moyenneButs10: stats10.moyenneButs,
-          moyennePasses5: stats5.moyennePasses,
-          moyennePasses10: stats10.moyennePasses,
-          moyennePoints5: stats5.moyennePoints,
-          moyennePoints10: stats10.moyennePoints,
-          buteur15: stats5.buteur15,
-          points15: stats5.points15,
-          passeur15: stats5.passeur15
-        };
-      } catch {
-        return {
-          ...player,
-          stats5: statsJoueur([], 5),
-          stats10: statsJoueur([], 10),
-          buts5: 0,
-          buts10: 0,
-          moyenneButs5: 0,
-          moyenneButs10: 0
-        };
-      }
-    })
-  );
-
-  return analyses;
-}
-
-// =====================================================
-// PRONOSTICS BUTEURS, PASSEURS ET POINTS
-// =====================================================
-
-app.get("/api/pronostics/buteurs", async (req, res) => {
-  try {
-    const joueurs = await getJoueursDesMatchs("goals");
-    joueurs.sort((a, b) => b.moyenneButs10 - a.moyenneButs10);
-    res.json(joueurs);
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-app.get("/api/pronostics/points", async (req, res) => {
-  try {
-    const joueurs = await getJoueursDesMatchs("points");
-    joueurs.sort((a, b) => b.moyennePoints10 - a.moyennePoints10);
-    res.json(joueurs);
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-app.get("/api/passeur", async (req, res) => {
-  try {
-    const joueurs = await getJoueursDesMatchs("assists");
-    joueurs.sort((a, b) => b.moyennePasses10 - a.moyennePasses10);
-    res.json(joueurs);
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// =====================================================
-// DÉFENSEURS BUTEURS
-// =====================================================
-
-app.get("/api/defenseurs", async (req, res) => {
-  try {
-    const joueurs = await getJoueursDesMatchs("goals");
-    const defenseurs = joueurs
-      .filter(player => player.position === "D")
-      .sort((a, b) => b.moyenneButs10 - a.moyenneButs10);
-
-    res.json(defenseurs);
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// =====================================================
-// PROBABILITÉS DES COMBINAISONS
-// =====================================================
-
-function factorielle(n) {
-  let resultat = 1;
-  for (let i = 2; i <= n; i++) resultat *= i;
-  return resultat;
-}
-
-function probabilitePoisson(moyenneButs, seuil) {
-  if (moyenneButs <= 0) return 0;
-
-  let cumul = 0;
-  for (let i = 0; i < seuil; i++) {
-    cumul += Math.exp(-moyenneButs) *
-      Math.pow(moyenneButs, i) / factorielle(i);
-  }
-
-  return Math.round((1 - cumul) * 100);
-}
-
-function creerCombinaisons(joueurs, taille) {
-  const resultats = [];
-
-  function construire(depart, choix) {
-    if (choix.length === taille) {
-      const moyenneButs = choix.reduce(
-        (sum, player) => sum + player.moyenneButs10,
-        0
-      );
-
-      resultats.push({
-        joueurs: choix.map(player => ({
-          id: player.id,
-          playerId: player.id,
-          nom: player.nom,
-          name: player.nom,
-          equipe: player.equipe,
-          team: player.equipe,
-          photo: player.photo,
-          buts5: player.buts5,
-          buts10: player.buts10,
-          moyenneButs10: player.moyenneButs10,
-          stats5: player.stats5,
-          stats10: player.stats10
-        })),
-        moyenneButs: Number(moyenneButs.toFixed(2)),
-        probabilite15: probabilitePoisson(moyenneButs, 2),
-        probabilite25: probabilitePoisson(moyenneButs, 3)
-      });
-      return;
-    }
-
-    for (let i = depart; i < joueurs.length; i++) {
-      construire(i + 1, [...choix, joueurs[i]]);
-    }
-  }
-
-  construire(0, []);
-  return resultats.sort((a, b) => b.probabilite15 - a.probabilite15);
-}
-
-async function construireCombinaisons(taille) {
-  const joueurs = await getJoueursDesMatchs("goals");
-  const matchs = await getMatchsActifs();
-  const resultats = [];
-
-  for (const match of matchs) {
-    const joueursMatch = joueurs.filter(player =>
-      player.equipe === match.homeTeam ||
-      player.equipe === match.awayTeam
-    );
-
-    if (joueursMatch.length < taille) continue;
-
-    const combinaisons = creerCombinaisons(
-      joueursMatch.slice(0, 16),
-      taille
-    );
-
-    resultats.push(...combinaisons.map(combinaison => ({
-      ...combinaison,
-      match
-    })));
-  }
-
-  return resultats
-    .sort((a, b) => b.probabilite15 - a.probabilite15)
-    .slice(0, 40);
-}
-
-app.get("/api/duos", async (req, res) => {
-  try {
-    res.json(await construireCombinaisons(2));
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-app.get("/api/trios", async (req, res) => {
-  try {
-    res.json(await construireCombinaisons(3));
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// =====================================================
-// BUTS PAR ÉQUIPE : 5 ET 10 DERNIERS MATCHS
-// =====================================================
-
-async function getStatsEquipe(equipe) {
-  const data = await nhlFetch(
-    `https://api-web.nhle.com/v1/club-schedule-season/${equipe}/${SAISON}`
-  );
-
-  const games = (data.games || [])
-    .filter(game =>
-      ["FINAL", "OFF"].includes(String(game.gameState).toUpperCase())
-    )
-    .sort((a, b) =>
-      String(b.gameDate).localeCompare(String(a.gameDate))
-    );
-
-  const derniers5 = games.slice(0, 5);
-  const derniers10 = games.slice(0, 10);
-
-  function calculer(liste) {
-    let butsPour = 0;
-    let butsContre = 0;
-
-    liste.forEach(game => {
-      const domicile = game.homeTeam || {};
-      const exterieur = game.awayTeam || {};
-      const estDomicile = domicile.abbrev === equipe;
-
-      butsPour += nombre(estDomicile ? domicile.score : exterieur.score);
-      butsContre += nombre(estDomicile ? exterieur.score : domicile.score);
-    });
-
-    return {
-      matchs: liste.length,
-      butsPour,
-      butsContre,
-      moyenneButsPour: liste.length
-        ? Number((butsPour / liste.length).toFixed(2))
-        : 0,
-      moyenneButsContre: liste.length
-        ? Number((butsContre / liste.length).toFixed(2))
-        : 0
-    };
-  }
-
-  return {
-    equipe,
-    statistiques5: calculer(derniers5),
-    statistiques10: calculer(derniers10)
-  };
-}
-
-app.get("/api/equipes/buts", async (req, res) => {
-  try {
-    const matchs = await getMatchsActifs();
-    const equipes = [...new Set(
-      matchs.flatMap(match => [match.homeTeam, match.awayTeam])
-    )];
-
-    const resultats = await Promise.all(
-      equipes.map(async equipe => {
-        try {
-          return await getStatsEquipe(equipe);
-        } catch {
-          return {
-            equipe,
-            statistiques5: null,
-            statistiques10: null
-          };
-        }
-      })
-    );
-
-    res.json(resultats);
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// =====================================================
-// TOTAL DE BUTS PAR MATCH
-// =====================================================
-
-app.get("/api/matchs/buts", async (req, res) => {
-  try {
-    const matchs = await getMatchsActifs();
-
-    const resultats = await Promise.all(
-      matchs.map(async match => {
-        try {
-          const [domicile, exterieur] = await Promise.all([
-            getStatsEquipe(match.homeTeam),
-            getStatsEquipe(match.awayTeam)
-          ]);
-
-          const moyenneDomicile =
-            (domicile.statistiques10?.moyenneButsPour || 0) +
-            (exterieur.statistiques10?.moyenneButsContre || 0);
-
-          const moyenneExterieur =
-            (exterieur.statistiques10?.moyenneButsPour || 0) +
-            (domicile.statistiques10?.moyenneButsContre || 0);
-
-          const totalEstime = (moyenneDomicile + moyenneExterieur) / 2;
-
-          return {
-            ...match,
-            moyenneButsDomicile: Number(moyenneDomicile.toFixed(2)),
-            moyenneButsExterieur: Number(moyenneExterieur.toFixed(2)),
-            totalEstime: Number(totalEstime.toFixed(2)),
-            statistiquesDomicile: domicile,
-            statistiquesExterieur: exterieur
-          };
-        } catch {
-          return {
-            ...match,
-            totalEstime: null
-          };
-        }
-      })
-    );
-
-    res.json(resultats);
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// =====================================================
-// DÉMARRAGE
-// =====================================================
-
-app.listen(PORT, () => {
-  console.log(`FlousFlous démarré sur le port ${PORT}`);
-});
+refreshAll();
+</script>
+</body>
+</html>
