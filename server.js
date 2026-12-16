@@ -1,9 +1,9 @@
-
 const express = require("express");
 const path = require("path");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const SAISON = "20262027";
 
 app.use(express.json());
 app.use(express.static(__dirname));
@@ -63,13 +63,13 @@ app.get("/api/points", async (req, res) => {
   }
 });
 
-// TIREURS : NOUVELLE API NHL
+// TIREURS
 app.get("/api/tireurs", async (req, res) => {
   try {
     const url =
       "https://api.nhle.com/stats/rest/en/skater/summary" +
       "?isAggregate=true&isGame=false" +
-      "&cayenneExp=seasonId%3D20262027%20and%20gameTypeId%3D2" +
+      `&cayenneExp=seasonId%3D${SAISON}%20and%20gameTypeId%3D2` +
       "&sort=shots&dir=desc&limit=50";
 
     const data = await nhlFetch(url);
@@ -83,8 +83,7 @@ app.get("/api/tireurs", async (req, res) => {
       },
       lastName: {
         default: (player.skaterFullName || "").split(" ").slice(-1).join(" ")
-      },
-      headshot: `https://assets.nhle.com/mugs/nhl/20262027/${player.playerId}.png`
+      }
     }));
 
     res.json(result);
@@ -127,7 +126,9 @@ function calculateStats(games, numberOfGames, playerId) {
     points,
     tirs,
     matchsAvecBut,
-    moyenneTirs: selected.length ? Number((tirs / selected.length).toFixed(2)) : 0,
+    moyenneTirs: selected.length
+      ? Number((tirs / selected.length).toFixed(2))
+      : 0,
     regularite: selected.length
       ? Math.round((matchsAvecBut / selected.length) * 100)
       : 0,
@@ -220,6 +221,48 @@ app.get("/api/tirs/:playerId/stats10", async (req, res) => {
   }
 });
 
-app.listen(PORT, () => {
-  console.log(`FlousFlous démarré sur le port ${PORT}`);
-});
+// PROBABILITE ESTIMEE : AU MOINS 2 OU 3 BUTS CUMULES
+function probabiliteButs(lambda, seuil) {
+  if (lambda <= 0) return 0;
+
+  let cumul = 0;
+  for (let k = 0; k < seuil; k++) {
+    cumul += Math.exp(-lambda) * Math.pow(lambda, k) / factorielle(k);
+  }
+
+  return Math.round((1 - cumul) * 100);
+}
+
+function factorielle(n) {
+  let resultat = 1;
+  for (let i = 2; i <= n; i++) resultat *= i;
+  return resultat;
+}
+
+// RECUPERATION DES JOUEURS QUI JOUENT AUJOURD'HUI
+async function getJoueursDesMatchs() {
+  const score = await nhlFetch(
+    "https://api-web.nhle.com/v1/score/now"
+  );
+
+  const matchs = (score.games || []).filter(game =>
+    !["FINAL", "OFF"].includes(game.gameState)
+  );
+
+  if (matchs.length === 0) {
+    return { matchs: [], joueurs: [] };
+  }
+
+  const url =
+    "https://api.nhle.com/stats/rest/en/skater/summary" +
+    "?isAggregate=true&isGame=false" +
+    `&cayenneExp=seasonId%3D${SAISON}%20and%20gameTypeId%3D2` +
+    "&sort=goals&dir=desc&limit=200";
+
+  const data = await nhlFetch(url);
+  const tousLesJoueurs = Array.isArray(data) ? data : (data.data || []);
+
+  const equipes = new Set();
+
+  matchs.forEach(game => {
+    equipes
