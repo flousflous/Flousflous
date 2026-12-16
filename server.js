@@ -15,9 +15,11 @@ app.get("/api/score", async (req, res) => {
     const response = await fetch(
       "https://api-web.nhle.com/v1/score/now"
     );
+
     if (!response.ok) {
       return res.status(response.status).json({ error: "Erreur NHL" });
     }
+
     res.json(await response.json());
   } catch (error) {
     res.status(500).json({ error: "Impossible de récupérer les matchs" });
@@ -29,13 +31,20 @@ app.get("/api/buteurs", async (req, res) => {
     const response = await fetch(
       "https://api-web.nhle.com/v1/skater-stats-leaders/current?categories=goals&limit=50"
     );
+
     if (!response.ok) {
-      return res.status(response.status).json({ error: "Erreur statistiques NHL" });
+      return res.status(response.status).json({
+        error: "Erreur statistiques NHL"
+      });
     }
+
     res.json(await response.json());
   } catch (error) {
-    res.status(500).json({ error: "Impossible de récupérer les buteurs" });
+    res.status(500).json({
+      error: "Impossible de récupérer les buteurs"
+    });
   }
+});
 
 app.get("/api/joueur/:id", async (req, res) => {
   try {
@@ -112,14 +121,6 @@ app.get("/api/joueur/:id", async (req, res) => {
       })).reverse(),
       derniersMatchs
     });
-
-  } catch (error) {
-    res.status(500).json({
-      error: "Impossible de récupérer les statistiques"
-    });
-  }
-});
-
 
   } catch (error) {
     res.status(500).json({
