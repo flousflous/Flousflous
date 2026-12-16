@@ -15,6 +15,10 @@ button:active{background:#087cae}
 .card{background:#1e293b;padding:15px;margin:12px 0;border-radius:10px}
 .small{color:#aab8ca;font-size:13px}
 #status{color:#38bdf8}
+.player{display:flex;align-items:center;gap:12px;background:#1e293b;padding:10px;margin:8px 0;border-radius:10px}
+.player img{width:55px;height:55px;object-fit:cover;border-radius:50%}
+.player-info{flex:1}
+.goals{color:#38bdf8;font-weight:bold;font-size:20px}
 </style>
 </head>
 <body>
@@ -43,41 +47,90 @@ Sélectionne un marché ci-dessus.
 <button onclick="loadGames()" style="width:100%">🔄 Actualiser les matchs</button>
 
 <script>
-const api="https://api-web.nhle.com/v1/score/now?format=json";
-
 async function loadGames(){
 const status=document.getElementById("status");
 const games=document.getElementById("games");
 status.textContent="Chargement des matchs...";
 try{
-const response=await fetch(api);
-if(!response.ok) throw new Error("Erreur serveur");
+const response=await fetch("/api/score");
+if(!response.ok) throw new Error();
 const data=await response.json();
 games.innerHTML="";
 if(!data.games || data.games.length===0){
-games.innerHTML="<div class='card'>Aucun match disponible actuellement.</div>";
+games.textContent="Aucun match disponible actuellement.";
 }else{
 data.games.forEach(g=>{
-const home=g.homeTeam;
-const away=g.awayTeam;
 const card=document.createElement("div");
 card.className="card";
-card.innerHTML=`
-<strong>${away.abbrev} ${away.score ?? ""} - ${home.score ?? ""} ${home.abbrev}</strong>
-<p class="small">${g.gameState} | ${g.gameDate}</p>`;
+card.innerHTML=`<strong>${g.awayTeam.abbrev} ${g.awayTeam.score ?? ""} - ${g.homeTeam.score ?? ""} ${g.homeTeam.abbrev}</strong><p class="small">${g.gameState} | ${g.gameDate}</p>`;
 games.appendChild(card);
 });
 }
-status.textContent="Connexion réussie : "+data.games.length+" match(s) trouvé(s).";
+status.textContent="Connexion réussie : "+(data.games?.length || 0)+" match(s) trouvé(s).";
 }catch(e){
 status.textContent="Impossible de charger les matchs. Réessaie.";
 }
 }
 
-function showMarket(name){
+async function showMarket(name){
 document.getElementById("marketTitle").textContent="📊 "+name;
-document.getElementById("analysis").innerHTML=
-"<strong>"+name+"</strong><p>Module sélectionné.</p><p class='small'>La connexion aux statistiques détaillées des joueurs et le moteur de pronostics restent à construire. Aucun pronostic fictif ne sera affiché.</p>";
+const analysis=document.getElementById("analysis");
+
+if(name!=="Buteurs"){
+analysis.textContent="Module "+name+" : en cours de construction.";
+return;
+}
+
+analysis.textContent="Chargement des 50 meilleurs buteurs NHL...";
+
+try{
+const response=await fetch("/api/buteurs");
+if(!response.ok) throw new Error();
+const data=await response.json();
+
+if(!data.goals || data.goals.length===0){
+analysis.textContent="Aucun buteur disponible.";
+return;
+}
+
+analysis.innerHTML="";
+const title=document.createElement("p");
+title.textContent="🏒 Meilleurs buteurs NHL - Saison en cours";
+analysis.appendChild(title);
+
+data.goals.forEach(player=>{
+const row=document.createElement("div");
+row.className="player";
+
+const photo=document.createElement("img");
+photo.src=player.headshot;
+photo.alt=player.firstName.default+" "+player.lastName.default;
+
+const info=document.createElement("div");
+info.className="player-info";
+
+const playerName=document.createElement("strong");
+playerName.textContent=player.firstName.default+" "+player.lastName.default;
+
+const team=document.createElement("p");
+team.className="small";
+team.textContent=player.teamName.default+" ("+player.teamAbbrev+")";
+
+const goals=document.createElement("div");
+goals.className="goals";
+goals.textContent=player.value+" buts";
+
+info.appendChild(playerName);
+info.appendChild(team);
+row.appendChild(photo);
+row.appendChild(info);
+row.appendChild(goals);
+analysis.appendChild(row);
+});
+
+}catch(e){
+analysis.textContent="Erreur lors du chargement des buteurs. Réessaie.";
+}
 }
 
 loadGames();
