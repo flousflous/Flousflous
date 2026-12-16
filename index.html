@@ -7,18 +7,20 @@
 <title>FlousFlous - Bot Pronostics</title>
 <style>
 body{margin:0;background:#101827;color:white;font-family:Arial,sans-serif;padding:18px}
-h1{color:#38bdf8;text-align:center}
-h2{color:#38bdf8}
+h1,h2{color:#38bdf8}
+h1{text-align:center}
 .menu{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-button{background:#243449;color:white;border:1px solid #38bdf8;padding:14px;border-radius:9px;font-weight:bold}
-button:active{background:#087cae}
+button{background:#243449;color:white;border:1px solid #38bdf8;padding:12px;border-radius:9px;font-weight:bold}
 .card{background:#1e293b;padding:15px;margin:12px 0;border-radius:10px}
 .small{color:#aab8ca;font-size:13px}
-#status{color:#38bdf8}
-.player{display:flex;align-items:center;gap:12px;background:#1e293b;padding:10px;margin:8px 0;border-radius:10px}
+.player{background:#1e293b;padding:12px;margin:10px 0;border-radius:10px}
+.playerhead{display:flex;align-items:center;gap:12px}
 .player img{width:55px;height:55px;object-fit:cover;border-radius:50%}
 .player-info{flex:1}
-.goals{color:#38bdf8;font-weight:bold;font-size:20px}
+.goals{color:#38bdf8;font-size:19px;font-weight:bold}
+.details{margin-top:12px;padding:10px;background:#101827;border-radius:8px}
+.match{padding:8px 0;border-bottom:1px solid #334155;font-size:13px}
+#status{color:#38bdf8}
 </style>
 </head>
 <body>
@@ -62,13 +64,16 @@ games.textContent="Aucun match disponible actuellement.";
 data.games.forEach(g=>{
 const card=document.createElement("div");
 card.className="card";
-card.innerHTML=`<strong>${g.awayTeam.abbrev} ${g.awayTeam.score ?? ""} - ${g.homeTeam.score ?? ""} ${g.homeTeam.abbrev}</strong><p class="small">${g.gameState} | ${g.gameDate}</p>`;
+card.textContent=
+g.awayTeam.abbrev+" "+(g.awayTeam.score ?? "")+
+" - "+(g.homeTeam.score ?? "")+" "+g.homeTeam.abbrev+
+" | "+g.gameState+" | "+g.gameDate;
 games.appendChild(card);
 });
 }
-status.textContent="Connexion réussie : "+(data.games?.length || 0)+" match(s) trouvé(s).";
+status.textContent="Connexion réussie : "+(data.games?.length || 0)+" match(s).";
 }catch(e){
-status.textContent="Impossible de charger les matchs. Réessaie.";
+status.textContent="Impossible de charger les matchs.";
 }
 }
 
@@ -81,17 +86,12 @@ analysis.textContent="Module "+name+" : en cours de construction.";
 return;
 }
 
-analysis.textContent="Chargement des 50 meilleurs buteurs NHL...";
+analysis.textContent="Chargement des buteurs NHL...";
 
 try{
 const response=await fetch("/api/buteurs");
 if(!response.ok) throw new Error();
 const data=await response.json();
-
-if(!data.goals || data.goals.length===0){
-analysis.textContent="Aucun buteur disponible.";
-return;
-}
 
 analysis.innerHTML="";
 const title=document.createElement("p");
@@ -101,6 +101,9 @@ analysis.appendChild(title);
 data.goals.forEach(player=>{
 const row=document.createElement("div");
 row.className="player";
+
+const head=document.createElement("div");
+head.className="playerhead";
 
 const photo=document.createElement("img");
 photo.src=player.headshot;
@@ -118,23 +121,82 @@ team.textContent=player.teamName.default+" ("+player.teamAbbrev+")";
 
 const goals=document.createElement("div");
 goals.className="goals";
-goals.textContent=player.value+" buts";
+goals.textContent=player.value+" buts cette saison";
 
-info.appendChild(playerName);
-info.appendChild(team);
-row.appendChild(photo);
-row.appendChild(info);
-row.appendChild(goals);
+info.append(playerName,team);
+head.append(photo,info,goals);
+
+const button=document.createElement("button");
+button.textContent="Analyser ses 10 derniers matchs";
+button.style.width="100%";
+button.style.marginTop="10px";
+
+const details=document.createElement("div");
+details.className="details";
+details.hidden=true;
+
+button.onclick=async()=>{
+if(!details.hidden){
+details.hidden=true;
+button.textContent="Analyser ses 10 derniers matchs";
+return;
+}
+
+details.hidden=false;
+details.textContent="Chargement des statistiques...";
+button.textContent="Masquer les statistiques";
+
+try{
+const result=await fetch("/api/joueur/"+player.id);
+if(!result.ok) throw new Error();
+const stats=await result.json();
+const matches=stats.derniersMatchs || [];
+
+if(!matches.length){
+details.textContent="Aucun match récent disponible.";
+return;
+}
+
+const totalGoals=matches.reduce((s,m)=>s+m.goals,0);
+const totalShots=matches.reduce((s,m)=>s+m.shots,0);
+const totalPoints=matches.reduce((s,m)=>s+m.points,0);
+const scored=matches.filter(m=>m.goals>0).length;
+
+details.innerHTML="";
+const summary=document.createElement("p");
+summary.textContent=
+matches.length+" matchs | "+totalGoals+" buts | "+
+totalShots+" tirs | "+totalPoints+" points";
+details.appendChild(summary);
+
+const rate=document.createElement("p");
+rate.textContent="A marqué dans "+scored+" matchs sur "+matches.length+
+" | Moyenne : "+(totalShots/matches.length).toFixed(1)+" tirs par match";
+details.appendChild(rate);
+
+matches.forEach(m=>{
+const line=document.createElement("div");
+line.className="match";
+line.textContent=m.gameDate+" | vs "+m.opponentAbbrev+
+" | "+m.goals+" but(s) | "+m.shots+" tir(s) | "+m.points+" point(s)";
+details.appendChild(line);
+});
+
+}catch(e){
+details.textContent="Erreur de récupération des statistiques.";
+}
+};
+
+row.append(head,button,details);
 analysis.appendChild(row);
 });
 
 }catch(e){
-analysis.textContent="Erreur lors du chargement des buteurs. Réessaie.";
+analysis.textContent="Erreur lors du chargement des buteurs.";
 }
 }
 
 loadGames();
 </script>
-
 </body>
 </html>
