@@ -32,11 +32,21 @@ async function nhlFetch(url) {
 
 function valeurNom(value) {
   if (!value) return "";
+
   if (typeof value === "string") return value;
+
   return value.default || value.fr || Object.values(value)[0] || "";
 }
 
 function nomJoueur(player) {
+  const nomComplet =
+    player.skaterFullName ||
+    player.playerName ||
+    player.fullName ||
+    "";
+
+  if (nomComplet) return nomComplet;
+
   return [
     valeurNom(player.firstName),
     valeurNom(player.lastName)
@@ -51,6 +61,7 @@ function abbrevEquipe(player) {
     "";
 
   if (Array.isArray(value)) return value[0] || "";
+
   return String(value).split(",")[0].trim();
 }
 
@@ -65,38 +76,62 @@ function nombre(value) {
 
 function moyenne(games, stat) {
   if (!games.length) return 0;
-  return games.reduce((sum, game) => sum + nombre(game[stat]), 0) / games.length;
+
+  return games.reduce(
+    (sum, game) => sum + nombre(game[stat]),
+    0
+  ) / games.length;
 }
 
 function frequence(games, stat, seuil) {
   if (!games.length) return 0;
-  const reussites = games.filter(game => nombre(game[stat]) >= seuil).length;
+
+  const reussites = games.filter(
+    game => nombre(game[stat]) >= seuil
+  ).length;
+
   return Math.round((reussites / games.length) * 100);
 }
 
 function statsJoueur(games, limite) {
   const derniers = games.slice(0, limite);
-  const matchs = derniers.length;
 
-  const buts = derniers.reduce((s, g) => s + nombre(g.goals), 0);
-  const passes = derniers.reduce((s, g) => s + nombre(g.assists), 0);
-  const points = derniers.reduce((s, g) => s + nombre(g.points), 0);
-  const tirs = derniers.reduce((s, g) => s + nombre(g.shots), 0);
+  const buts = derniers.reduce(
+    (s, g) => s + nombre(g.goals), 0
+  );
+
+  const passes = derniers.reduce(
+    (s, g) => s + nombre(g.assists), 0
+  );
+
+  const points = derniers.reduce(
+    (s, g) => s + nombre(g.points), 0
+  );
+
+  const tirs = derniers.reduce(
+    (s, g) => s + nombre(g.shots), 0
+  );
 
   return {
-    matchs,
+    matchs: derniers.length,
     buts,
     passes,
     points,
     tirs,
+
     moyenneButs: Number(moyenne(derniers, "goals").toFixed(2)),
     moyennePasses: Number(moyenne(derniers, "assists").toFixed(2)),
     moyennePoints: Number(moyenne(derniers, "points").toFixed(2)),
     moyenneTirs: Number(moyenne(derniers, "shots").toFixed(2)),
+
     buteur15: frequence(derniers, "goals", 2),
     points15: frequence(derniers, "points", 2),
     passeur15: frequence(derniers, "assists", 2),
-    matchsAvecBut: derniers.filter(g => nombre(g.goals) >= 1).length,
+
+    matchsAvecBut: derniers.filter(
+      g => nombre(g.goals) >= 1
+    ).length,
+
     regulariteButs: frequence(derniers, "goals", 1)
   };
 }
@@ -106,8 +141,9 @@ async function getPlayerGames(playerId) {
     `https://api-web.nhle.com/v1/player/${playerId}/game-log/now`
   );
 
-  return (data.gameLog || [])
-    .sort((a, b) => String(b.gameDate).localeCompare(String(a.gameDate)));
+  return (data.gameLog || []).sort((a, b) =>
+    String(b.gameDate).localeCompare(String(a.gameDate))
+  );
 }
 
 async function getPlayerAnalysis(playerId) {
@@ -116,6 +152,7 @@ async function getPlayerAnalysis(playerId) {
   return {
     statistiques5: statsJoueur(games, 5),
     statistiques10: statsJoueur(games, 10),
+
     evolutionButs: games.slice(0, 10).reverse().map(game => ({
       date: game.gameDate,
       buts: nombre(game.goals),
@@ -135,12 +172,39 @@ function transformerMatch(game) {
 
   return {
     gameId: game.id || game.gameId,
-    gameState: game.gameState || game.gameScheduleState || "",
-    date: game.startTimeUTC || game.gameDate || "",
-    homeTeam: home.abbrev || home.teamAbbrev || "",
-    awayTeam: away.abbrev || away.teamAbbrev || "",
-    homeName: valeurNom(home.name) || home.commonName?.default || home.abbrev || "",
-    awayName: valeurNom(away.name) || away.commonName?.default || away.abbrev || "",
+
+    gameState:
+      game.gameState ||
+      game.gameScheduleState ||
+      "",
+
+    date:
+      game.startTimeUTC ||
+      game.gameDate ||
+      "",
+
+    homeTeam:
+      home.abbrev ||
+      home.teamAbbrev ||
+      "",
+
+    awayTeam:
+      away.abbrev ||
+      away.teamAbbrev ||
+      "",
+
+    homeName:
+      valeurNom(home.name) ||
+      home.commonName?.default ||
+      home.abbrev ||
+      "",
+
+    awayName:
+      valeurNom(away.name) ||
+      away.commonName?.default ||
+      away.abbrev ||
+      "",
+
     homeScore: nombre(home.score),
     awayScore: nombre(away.score)
   };
@@ -148,20 +212,27 @@ function transformerMatch(game) {
 
 async function getMatchsActifs() {
   const [scoreData, scheduleData] = await Promise.all([
-    nhlFetch("https://api-web.nhle.com/v1/score/now").catch(() => ({})),
-    nhlFetch("https://api-web.nhle.com/v1/schedule/now").catch(() => ({}))
+    nhlFetch("https://api-web.nhle.com/v1/score/now")
+      .catch(() => ({})),
+
+    nhlFetch("https://api-web.nhle.com/v1/schedule/now")
+      .catch(() => ({}))
   ]);
 
   const matchs = new Map();
 
   for (const game of scoreData.games || []) {
     const item = transformerMatch(game);
-    if (item.gameId) matchs.set(item.gameId, item);
+
+    if (item.gameId) {
+      matchs.set(item.gameId, item);
+    }
   }
 
   for (const week of scheduleData.gameWeek || []) {
     for (const game of week.games || []) {
       const item = transformerMatch(game);
+
       if (item.gameId && !matchs.has(item.gameId)) {
         matchs.set(item.gameId, item);
       }
@@ -170,8 +241,12 @@ async function getMatchsActifs() {
 
   return [...matchs.values()].filter(match => {
     const state = String(match.gameState).toUpperCase();
-    return !["FINAL", "OFF"].includes(state) &&
-      match.homeTeam && match.awayTeam;
+
+    return (
+      !["FINAL", "OFF"].includes(state) &&
+      match.homeTeam &&
+      match.awayTeam
+    );
   });
 }
 
@@ -180,18 +255,22 @@ async function getMatchsActifs() {
 // =====================================================
 
 async function getLeaders(sort, limit = 50) {
-  const data = await nhlFetch(
-    `https://api-web.nhle.com/v1/sk skater-stats-leaders/current?categories=${sort}&limit=${limit}`
-      .replace("sk skater", "skater")
-  );
+  const url =
+    `https://api-web.nhle.com/v1/skater-stats-leaders/current?categories=${encodeURIComponent(sort)}&limit=${limit}`;
 
-  const key = sort === "points" ? "points" : sort;
-  return data[key] || data;
+  const data = await nhlFetch(url);
+
+  if (Array.isArray(data)) return data;
+
+  return data[sort] || data.data || [];
 }
 
 app.get("/api/score", async (req, res) => {
   try {
-    const data = await nhlFetch("https://api-web.nhle.com/v1/score/now");
+    const data = await nhlFetch(
+      "https://api-web.nhle.com/v1/score/now"
+    );
+
     res.json(data);
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -235,16 +314,22 @@ async function getJoueursDesMatchs(categorie = "goals") {
 
   if (!matchs.length) return [];
 
-  const data = await nhlFetch(
-    `https://api.nhle.com/stats/rest/en/skater/summary?isAggregate=true&isGame=false&cayenneExp=seasonId%3D${SAISON}%20and%20gameTypeId%3D${TYPE_MATCH}&sort=${categorie}&dir=desc&limit=500`
-  );
+  const url =
+    `https://api.nhle.com/stats/rest/en/skater/summary?isAggregate=true&isGame=false&cayenneExp=seasonId%3D${SAISON}%20and%20gameTypeId%3D${TYPE_MATCH}&sort=${encodeURIComponent(categorie)}&dir=desc&limit=500`;
 
+  const data = await nhlFetch(url);
   const lignes = data.data || [];
+
   const equipesActives = new Set();
+
+  const matchParEquipe = new Map();
 
   matchs.forEach(match => {
     equipesActives.add(match.homeTeam);
     equipesActives.add(match.awayTeam);
+
+    matchParEquipe.set(match.homeTeam, match);
+    matchParEquipe.set(match.awayTeam, match);
   });
 
   const joueurs = lignes
@@ -255,15 +340,23 @@ async function getJoueursDesMatchs(categorie = "goals") {
       return {
         id,
         playerId: id,
+
         nom: nomJoueur(player),
         name: nomJoueur(player),
+
         equipe,
         team: equipe,
-        position: player.positionCode || player.position || "",
+
+        position:
+          player.positionCode ||
+          player.position ||
+          "",
+
         butsSaison: nombre(player.goals),
         passesSaison: nombre(player.assists),
         pointsSaison: nombre(player.points),
         tirsSaison: nombre(player.shots),
+
         photo: id ? photoJoueur(id, equipe) : ""
       };
     })
@@ -275,49 +368,62 @@ async function getJoueursDesMatchs(categorie = "goals") {
 
   const selection = [];
 
-  for (const match of matchs) {
-    const joueursMatch = joueurs.filter(player =>
-      player.equipe === match.homeTeam ||
-      player.equipe === match.awayTeam
-    );
+  for (const equipe of equipesActives) {
+    const joueursEquipe = joueurs
+      .filter(player => player.equipe === equipe)
+      .sort((a, b) => {
+        if (categorie === "assists") {
+          return b.passesSaison - a.passesSaison;
+        }
 
-    const parEquipe = [];
+        if (categorie === "points") {
+          return b.pointsSaison - a.pointsSaison;
+        }
 
-    for (const equipe of [match.homeTeam, match.awayTeam]) {
-      const joueursEquipe = joueursMatch
-        .filter(player => player.equipe === equipe)
-        .slice(0, 12);
+        return b.butsSaison - a.butsSaison;
+      })
+      .slice(0, 12);
 
-      parEquipe.push(...joueursEquipe);
-    }
+    const match = matchParEquipe.get(equipe);
 
-    selection.push(...parEquipe.map(player => ({
-      ...player,
-      match
-    })));
+    joueursEquipe.forEach(player => {
+      selection.push({
+        ...player,
+        match
+      });
+    });
   }
 
-  const uniques = [...new Map(selection.map(p => [p.id, p])).values()];
+  const uniques = [
+    ...new Map(selection.map(p => [p.id, p])).values()
+  ];
 
   const analyses = await Promise.all(
     uniques.map(async player => {
       try {
         const games = await getPlayerGames(player.id);
+
         const stats5 = statsJoueur(games, 5);
         const stats10 = statsJoueur(games, 10);
 
         return {
           ...player,
+
           stats5,
           stats10,
+
           buts5: stats5.buts,
           buts10: stats10.buts,
+
           moyenneButs5: stats5.moyenneButs,
           moyenneButs10: stats10.moyenneButs,
+
           moyennePasses5: stats5.moyennePasses,
           moyennePasses10: stats10.moyennePasses,
+
           moyennePoints5: stats5.moyennePoints,
           moyennePoints10: stats10.moyennePoints,
+
           buteur15: stats5.buteur15,
           points15: stats5.points15,
           passeur15: stats5.passeur15
@@ -325,12 +431,25 @@ async function getJoueursDesMatchs(categorie = "goals") {
       } catch {
         return {
           ...player,
+
           stats5: statsJoueur([], 5),
           stats10: statsJoueur([], 10),
+
           buts5: 0,
           buts10: 0,
+
           moyenneButs5: 0,
-          moyenneButs10: 0
+          moyenneButs10: 0,
+
+          moyennePasses5: 0,
+          moyennePasses10: 0,
+
+          moyennePoints5: 0,
+          moyennePoints10: 0,
+
+          buteur15: 0,
+          points15: 0,
+          passeur15: 0
         };
       }
     })
@@ -346,7 +465,11 @@ async function getJoueursDesMatchs(categorie = "goals") {
 app.get("/api/pronostics/buteurs", async (req, res) => {
   try {
     const joueurs = await getJoueursDesMatchs("goals");
-    joueurs.sort((a, b) => b.moyenneButs10 - a.moyenneButs10);
+
+    joueurs.sort(
+      (a, b) => b.moyenneButs10 - a.moyenneButs10
+    );
+
     res.json(joueurs);
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -356,7 +479,11 @@ app.get("/api/pronostics/buteurs", async (req, res) => {
 app.get("/api/pronostics/points", async (req, res) => {
   try {
     const joueurs = await getJoueursDesMatchs("points");
-    joueurs.sort((a, b) => b.moyennePoints10 - a.moyennePoints10);
+
+    joueurs.sort(
+      (a, b) => b.moyennePoints10 - a.moyennePoints10
+    );
+
     res.json(joueurs);
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -366,7 +493,11 @@ app.get("/api/pronostics/points", async (req, res) => {
 app.get("/api/passeur", async (req, res) => {
   try {
     const joueurs = await getJoueursDesMatchs("assists");
-    joueurs.sort((a, b) => b.moyennePasses10 - a.moyennePasses10);
+
+    joueurs.sort(
+      (a, b) => b.moyennePasses10 - a.moyennePasses10
+    );
+
     res.json(joueurs);
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -380,9 +511,12 @@ app.get("/api/passeur", async (req, res) => {
 app.get("/api/defenseurs", async (req, res) => {
   try {
     const joueurs = await getJoueursDesMatchs("goals");
+
     const defenseurs = joueurs
       .filter(player => player.position === "D")
-      .sort((a, b) => b.moyenneButs10 - a.moyenneButs10);
+      .sort(
+        (a, b) => b.moyenneButs10 - a.moyenneButs10
+      );
 
     res.json(defenseurs);
   } catch (error) {
@@ -396,7 +530,11 @@ app.get("/api/defenseurs", async (req, res) => {
 
 function factorielle(n) {
   let resultat = 1;
-  for (let i = 2; i <= n; i++) resultat *= i;
+
+  for (let i = 2; i <= n; i++) {
+    resultat *= i;
+  }
+
   return resultat;
 }
 
@@ -404,9 +542,12 @@ function probabilitePoisson(moyenneButs, seuil) {
   if (moyenneButs <= 0) return 0;
 
   let cumul = 0;
+
   for (let i = 0; i < seuil; i++) {
-    cumul += Math.exp(-moyenneButs) *
-      Math.pow(moyenneButs, i) / factorielle(i);
+    cumul +=
+      Math.exp(-moyenneButs) *
+      Math.pow(moyenneButs, i) /
+      factorielle(i);
   }
 
   return Math.round((1 - cumul) * 100);
@@ -426,21 +567,37 @@ function creerCombinaisons(joueurs, taille) {
         joueurs: choix.map(player => ({
           id: player.id,
           playerId: player.id,
+
           nom: player.nom,
           name: player.nom,
+
           equipe: player.equipe,
           team: player.equipe,
+
           photo: player.photo,
+
           buts5: player.buts5,
           buts10: player.buts10,
+
           moyenneButs10: player.moyenneButs10,
+
           stats5: player.stats5,
           stats10: player.stats10
         })),
+
         moyenneButs: Number(moyenneButs.toFixed(2)),
-        probabilite15: probabilitePoisson(moyenneButs, 2),
-        probabilite25: probabilitePoisson(moyenneButs, 3)
+
+        probabilite15: probabilitePoisson(
+          moyenneButs,
+          2
+        ),
+
+        probabilite25: probabilitePoisson(
+          moyenneButs,
+          3
+        )
       });
+
       return;
     }
 
@@ -450,35 +607,53 @@ function creerCombinaisons(joueurs, taille) {
   }
 
   construire(0, []);
-  return resultats.sort((a, b) => b.probabilite15 - a.probabilite15);
+
+  return resultats.sort(
+    (a, b) => b.probabilite15 - a.probabilite15
+  );
 }
 
 async function construireCombinaisons(taille) {
   const joueurs = await getJoueursDesMatchs("goals");
   const matchs = await getMatchsActifs();
+
   const resultats = [];
 
   for (const match of matchs) {
-    const joueursMatch = joueurs.filter(player =>
-      player.equipe === match.homeTeam ||
-      player.equipe === match.awayTeam
-    );
+    const joueursDomicile = joueurs
+      .filter(player => player.equipe === match.homeTeam)
+      .sort((a, b) => b.moyenneButs10 - a.moyenneButs10)
+      .slice(0, 8);
+
+    const joueursExterieur = joueurs
+      .filter(player => player.equipe === match.awayTeam)
+      .sort((a, b) => b.moyenneButs10 - a.moyenneButs10)
+      .slice(0, 8);
+
+    const joueursMatch = [
+      ...joueursDomicile,
+      ...joueursExterieur
+    ];
 
     if (joueursMatch.length < taille) continue;
 
     const combinaisons = creerCombinaisons(
-      joueursMatch.slice(0, 16),
+      joueursMatch,
       taille
     );
 
-    resultats.push(...combinaisons.map(combinaison => ({
-      ...combinaison,
-      match
-    })));
+    resultats.push(
+      ...combinaisons.map(combinaison => ({
+        ...combinaison,
+        match
+      }))
+    );
   }
 
   return resultats
-    .sort((a, b) => b.probabilite15 - a.probabilite15)
+    .sort(
+      (a, b) => b.probabilite15 - a.probabilite15
+    )
     .slice(0, 40);
 }
 
@@ -509,7 +684,9 @@ async function getStatsEquipe(equipe) {
 
   const games = (data.games || [])
     .filter(game =>
-      ["FINAL", "OFF"].includes(String(game.gameState).toUpperCase())
+      ["FINAL", "OFF"].includes(
+        String(game.gameState).toUpperCase()
+      )
     )
     .sort((a, b) =>
       String(b.gameDate).localeCompare(String(a.gameDate))
@@ -525,19 +702,28 @@ async function getStatsEquipe(equipe) {
     liste.forEach(game => {
       const domicile = game.homeTeam || {};
       const exterieur = game.awayTeam || {};
+
       const estDomicile = domicile.abbrev === equipe;
 
-      butsPour += nombre(estDomicile ? domicile.score : exterieur.score);
-      butsContre += nombre(estDomicile ? exterieur.score : domicile.score);
+      butsPour += nombre(
+        estDomicile ? domicile.score : exterieur.score
+      );
+
+      butsContre += nombre(
+        estDomicile ? exterieur.score : domicile.score
+      );
     });
 
     return {
       matchs: liste.length,
+
       butsPour,
       butsContre,
+
       moyenneButsPour: liste.length
         ? Number((butsPour / liste.length).toFixed(2))
         : 0,
+
       moyenneButsContre: liste.length
         ? Number((butsContre / liste.length).toFixed(2))
         : 0
@@ -554,9 +740,15 @@ async function getStatsEquipe(equipe) {
 app.get("/api/equipes/buts", async (req, res) => {
   try {
     const matchs = await getMatchsActifs();
-    const equipes = [...new Set(
-      matchs.flatMap(match => [match.homeTeam, match.awayTeam])
-    )];
+
+    const equipes = [
+      ...new Set(
+        matchs.flatMap(match => [
+          match.homeTeam,
+          match.awayTeam
+        ])
+      )
+    ];
 
     const resultats = await Promise.all(
       equipes.map(async equipe => {
@@ -594,21 +786,34 @@ app.get("/api/matchs/buts", async (req, res) => {
             getStatsEquipe(match.awayTeam)
           ]);
 
-          const moyenneDomicile =
-            (domicile.statistiques10?.moyenneButsPour || 0) +
-            (exterieur.statistiques10?.moyenneButsContre || 0);
+          const butsAttendusDomicile =
+            (
+              domicile.statistiques10.moyenneButsPour +
+              exterieur.statistiques10.moyenneButsContre
+            ) / 2;
 
-          const moyenneExterieur =
-            (exterieur.statistiques10?.moyenneButsPour || 0) +
-            (domicile.statistiques10?.moyenneButsContre || 0);
+          const butsAttendusExterieur =
+            (
+              exterieur.statistiques10.moyenneButsPour +
+              domicile.statistiques10.moyenneButsContre
+            ) / 2;
 
-          const totalEstime = (moyenneDomicile + moyenneExterieur) / 2;
+          const totalEstime =
+            butsAttendusDomicile + butsAttendusExterieur;
 
           return {
             ...match,
-            moyenneButsDomicile: Number(moyenneDomicile.toFixed(2)),
-            moyenneButsExterieur: Number(moyenneExterieur.toFixed(2)),
+
+            moyenneButsDomicile: Number(
+              butsAttendusDomicile.toFixed(2)
+            ),
+
+            moyenneButsExterieur: Number(
+              butsAttendusExterieur.toFixed(2)
+            ),
+
             totalEstime: Number(totalEstime.toFixed(2)),
+
             statistiquesDomicile: domicile,
             statistiquesExterieur: exterieur
           };
