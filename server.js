@@ -103,6 +103,74 @@ function frequence(games, stat, seuil) {
 }
 
 // =====================================================
+// PROBABILITÉS POISSON
+// =====================================================
+
+function probabilitePoisson(moyenneButs, seuil) {
+  const lambda = Math.max(0, nombre(moyenneButs));
+
+  if (lambda <= 0 || seuil <= 0) {
+    return seuil <= 0 ? 100 : 0;
+  }
+
+  let cumul = 0;
+
+  for (let i = 0; i < seuil; i++) {
+    let factorielle = 1;
+
+    for (let j = 2; j <= i; j++) {
+      factorielle *= j;
+    }
+
+    cumul +=
+      Math.exp(-lambda) *
+      Math.pow(lambda, i) /
+      factorielle;
+  }
+
+  return Math.max(
+    0,
+    Math.min(100, Math.round((1 - cumul) * 100))
+  );
+}
+
+// =====================================================
+// ESTIMATION DES BUTS INDIVIDUELS
+// =====================================================
+
+function calculerProbabilitesButs(stats5, stats10) {
+  let moyenneEstimee = 0;
+
+  if (stats5.matchs > 0 && stats10.matchs > 0) {
+    moyenneEstimee =
+      stats5.moyenneButs * 0.4 +
+      stats10.moyenneButs * 0.6;
+  } else if (stats10.matchs > 0) {
+    moyenneEstimee = stats10.moyenneButs;
+  } else if (stats5.matchs > 0) {
+    moyenneEstimee = stats5.moyenneButs;
+  }
+
+  moyenneEstimee = Number(moyenneEstimee.toFixed(3));
+
+  return {
+    moyenneButsEstimee: moyenneEstimee,
+
+    // Probabilité de marquer au moins 1 but.
+    probabiliteBut1: probabilitePoisson(
+      moyenneEstimee,
+      1
+    ),
+
+    // Probabilité de marquer au moins 2 buts.
+    probabiliteBut2: probabilitePoisson(
+      moyenneEstimee,
+      2
+    )
+  };
+}
+
+// =====================================================
 // STATISTIQUES JOUEURS
 // =====================================================
 
@@ -540,6 +608,11 @@ async function getJoueursDesMatchs(categorie = "goals") {
       const stats5 = statsJoueur(games, 5);
       const stats10 = statsJoueur(games, 10);
 
+      const probabilitesButs =
+        categorie === "goals"
+          ? calculerProbabilitesButs(stats5, stats10)
+          : {};
+
       return {
         ...player,
 
@@ -573,6 +646,16 @@ async function getJoueursDesMatchs(categorie = "goals") {
         moyenneTirs5: stats5.moyenneTirs,
         moyenneTirs10: stats10.moyenneTirs,
 
+        ...probabilitesButs,
+
+        // Compatibilité avec l'ancienne interface.
+        ...(categorie === "goals"
+          ? {
+              probabilite: probabilitesButs.probabiliteBut1,
+              probabilite15: probabilitesButs.probabiliteBut2
+            }
+          : {}),
+
         buteur15: stats5.buteur15,
         points15: stats5.points15,
         passeur15: stats5.passeur15,
@@ -594,7 +677,7 @@ app.get("/api/pronostics/buteurs", async (req, res) => {
     const joueurs = await getJoueursDesMatchs("goals");
 
     joueurs.sort(
-      (a, b) => b.moyenneButs10 - a.moyenneButs10
+      (a, b) => b.moyenneButsEstimee - a.moyenneButsEstimee
     );
 
     res.json(joueurs);
@@ -642,7 +725,7 @@ app.get("/api/defenseurs", async (req, res) => {
     const defenseurs = joueurs
       .filter(player => player.position === "D")
       .sort(
-        (a, b) => b.moyenneButs10 - a.moyenneButs10
+        (a, b) => b.moyenneButsEstimee - a.moyenneButsEstimee
       );
 
     res.json(defenseurs);
@@ -650,34 +733,6 @@ app.get("/api/defenseurs", async (req, res) => {
     res.status(500).json({ error: error.message });
   }
 });
-
-// =====================================================
-// PROBABILITÉS POISSON
-// =====================================================
-
-function probabilitePoisson(moyenneButs, seuil) {
-  if (moyenneButs <= 0) return 0;
-
-  let cumul = 0;
-
-  for (let i = 0; i < seuil; i++) {
-    let factorielle = 1;
-
-    for (let j = 2; j <= i; j++) {
-      factorielle *= j;
-    }
-
-    cumul +=
-      Math.exp(-moyenneButs) *
-      Math.pow(moyenneButs, i) /
-      factorielle;
-  }
-
-  return Math.max(
-    0,
-    Math.min(100, Math.round((1 - cumul) * 100))
-  );
-}
 
 // =====================================================
 // PRONOSTIC INDIVIDUEL +1,5 BUT
@@ -690,10 +745,9 @@ app.get("/api/pronostics/buteurs15", async (req, res) => {
     const resultats = joueurs.map(player => ({
       ...player,
 
-      probabilite15: probabilitePoisson(
-        player.moyenneButs10,
-        2
-      )
+      probabilite15:
+        player.probabiliteBut2 ??
+        probabilitePoisson(player.moyenneButs10, 2)
     }));
 
     resultats.sort(
