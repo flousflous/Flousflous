@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -175,6 +176,41 @@ h2{font-size:21px;color:var(--blue);margin:0}
 .stat small{
   color:var(--muted);
   font-size:10px;
+}
+
+.probabilities{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:8px;
+  margin-top:12px;
+}
+
+.prob-box{
+  background:var(--panel2);
+  border:1px solid var(--line);
+  border-radius:9px;
+  padding:10px 7px;
+  text-align:center;
+}
+
+.prob-box b{
+  display:block;
+  font-size:21px;
+  color:var(--orange);
+  margin-bottom:4px;
+}
+
+.prob-box small{
+  color:var(--muted);
+  font-size:10px;
+  line-height:1.4;
+}
+
+.prob-note{
+  margin-top:8px;
+  color:var(--muted);
+  font-size:10px;
+  line-height:1.4;
 }
 
 .prob{
@@ -378,7 +414,7 @@ function afficherValeur(v){
 }
 
 function afficherProbabilite(v){
-  if(v===undefined || v===null || v==="")return "";
+  if(v===undefined || v===null || v==="")return "—";
   const valeur=String(v);
   return valeur.includes("%")?valeur:valeur+"%";
 }
@@ -526,6 +562,58 @@ function statsBlock(p,kind){
   `;
 }
 
+function playerProbabilities(p,kind){
+  if(!["buteurs","defenseurs","plus15"].includes(kind)){
+    return "";
+  }
+
+  const probBut1=first(p,[
+    "probabiliteBut1",
+    "probabilite"
+  ],null);
+
+  const probBut2=first(p,[
+    "probabiliteBut2",
+    "probabilite15"
+  ],null);
+
+  if(probBut1===null && probBut2===null){
+    return "";
+  }
+
+  if(kind==="plus15"){
+    return `
+      <div class="probabilities">
+        <div class="prob-box">
+          <b>${esc(afficherProbabilite(probBut2))}</b>
+          <small>Probabilité de marquer au moins 2 buts</small>
+        </div>
+      </div>
+      <div class="prob-note">
+        Estimation statistique basée sur les derniers matchs.
+      </div>
+    `;
+  }
+
+  return `
+    <div class="probabilities">
+      <div class="prob-box">
+        <b>${esc(afficherProbabilite(probBut1))}</b>
+        <small>Probabilité de marquer au moins 1 but</small>
+      </div>
+
+      <div class="prob-box">
+        <b>${esc(afficherProbabilite(probBut2))}</b>
+        <small>Probabilité de marquer au moins 2 buts (+1,5)</small>
+      </div>
+    </div>
+
+    <div class="prob-note">
+      Estimations statistiques selon les moyennes des 5 et 10 derniers matchs.
+    </div>
+  `;
+}
+
 function playerCard(p,kind){
   const name=first(p,[
     "nom",
@@ -553,13 +641,6 @@ function playerCard(p,kind){
     plus15:"+1,5 but"
   };
 
-  const prob=first(p,[
-    "probabilite15",
-    "probabilite",
-    "probability",
-    "chance"
-  ],"");
-
   return `
     <article class="card">
       <div class="cardhead">
@@ -578,12 +659,7 @@ function playerCard(p,kind){
       </div>
 
       ${statsBlock(p,kind)}
-
-      ${
-        prob!==""
-        ? `<div class="prob">Probabilité estimée : ${esc(afficherProbabilite(prob))}</div>`
-        : ""
-      }
+      ${playerProbabilities(p,kind)}
     </article>
   `;
 }
