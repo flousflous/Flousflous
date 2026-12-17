@@ -1,4 +1,3 @@
-
 const express = require("express");
 const path = require("path");
 
@@ -102,16 +101,34 @@ function frequence(games, stat, seuil) {
   return Math.round(reussites / games.length * 100);
 }
 
-// =====================================================
-// PROBABILITÉS POISSON
-// =====================================================
+function calculerMoyennePonderee(stats5, stats10, champMoyenne) {
+  const m5 = Math.max(0, nombre(stats5?.[champMoyenne]));
+  const m10 = Math.max(0, nombre(stats10?.[champMoyenne]));
+  const n5 = nombre(stats5?.matchs);
+  const n10 = nombre(stats10?.matchs);
 
-function probabilitePoisson(moyenneButs, seuil) {
-  const lambda = Math.max(0, nombre(moyenneButs));
+  let estimee = 0;
 
-  if (lambda <= 0 || seuil <= 0) {
-    return seuil <= 0 ? 100 : 0;
+  if (n5 > 0 && n10 > 0) {
+    estimee = m5 * 0.4 + m10 * 0.6;
+  } else if (n10 > 0) {
+    estimee = m10;
+  } else if (n5 > 0) {
+    estimee = m5;
   }
+
+  return Number(estimee.toFixed(3));
+}
+
+// =====================================================
+// PROBABILITÉS POISSON (ESTIMATIONS INDICATIVES)
+// =====================================================
+
+function probabilitePoisson(moyenneEstimee, seuil) {
+  const lambda = Math.max(0, nombre(moyenneEstimee));
+
+  if (seuil <= 0) return 100;
+  if (lambda <= 0) return 0;
 
   let cumul = 0;
 
@@ -135,38 +152,48 @@ function probabilitePoisson(moyenneButs, seuil) {
 }
 
 // =====================================================
-// ESTIMATION DES BUTS INDIVIDUELS
+// ESTIMATION DES BUTS, PASSES ET POINTS INDIVIDUELS
 // =====================================================
 
 function calculerProbabilitesButs(stats5, stats10) {
-  let moyenneEstimee = 0;
-
-  if (stats5.matchs > 0 && stats10.matchs > 0) {
-    moyenneEstimee =
-      stats5.moyenneButs * 0.4 +
-      stats10.moyenneButs * 0.6;
-  } else if (stats10.matchs > 0) {
-    moyenneEstimee = stats10.moyenneButs;
-  } else if (stats5.matchs > 0) {
-    moyenneEstimee = stats5.moyenneButs;
-  }
-
-  moyenneEstimee = Number(moyenneEstimee.toFixed(3));
+  const moyenneButsEstimee = calculerMoyennePonderee(
+    stats5,
+    stats10,
+    "moyenneButs"
+  );
 
   return {
-    moyenneButsEstimee: moyenneEstimee,
+    moyenneButsEstimee,
+    probabiliteBut1: probabilitePoisson(moyenneButsEstimee, 1),
+    probabiliteBut2: probabilitePoisson(moyenneButsEstimee, 2)
+  };
+}
 
-    // Probabilité de marquer au moins 1 but.
-    probabiliteBut1: probabilitePoisson(
-      moyenneEstimee,
-      1
-    ),
+function calculerProbabilitesPasses(stats5, stats10) {
+  const moyennePassesEstimee = calculerMoyennePonderee(
+    stats5,
+    stats10,
+    "moyennePasses"
+  );
 
-    // Probabilité de marquer au moins 2 buts.
-    probabiliteBut2: probabilitePoisson(
-      moyenneEstimee,
-      2
-    )
+  return {
+    moyennePassesEstimee,
+    probabilitePasse1: probabilitePoisson(moyennePassesEstimee, 1),
+    probabilitePasse2: probabilitePoisson(moyennePassesEstimee, 2)
+  };
+}
+
+function calculerProbabilitesPoints(stats5, stats10) {
+  const moyennePointsEstimee = calculerMoyennePonderee(
+    stats5,
+    stats10,
+    "moyennePoints"
+  );
+
+  return {
+    moyennePointsEstimee,
+    probabilitePoint1: probabilitePoisson(moyennePointsEstimee, 1),
+    probabilitePoint2: probabilitePoisson(moyennePointsEstimee, 2)
   };
 }
 
@@ -276,11 +303,17 @@ async function mapAvecLimite(items, limite, fonction) {
 
 async function getPlayerAnalysis(playerId) {
   const games = await getPlayerGames(playerId);
+  const stats5 = statsJoueur(games, 5);
+  const stats10 = statsJoueur(games, 10);
 
   return {
-    statistiques5: statsJoueur(games, 5),
-    statistiques10: statsJoueur(games, 10),
-
+    statistiques5: stats5,
+    statistiques10: stats10,
+    estimations: {
+      ...calculerProbabilitesButs(stats5, stats10),
+      ...calculerProbabilitesPasses(stats5, stats10),
+      ...calculerProbabilitesPoints(stats5, stats10)
+    },
     evolutionButs: games.slice(0, 10).reverse().map(game => ({
       date: game.gameDate,
       buts: nombre(game.goals),
@@ -608,10 +641,9 @@ async function getJoueursDesMatchs(categorie = "goals") {
       const stats5 = statsJoueur(games, 5);
       const stats10 = statsJoueur(games, 10);
 
-      const probabilitesButs =
-        categorie === "goals"
-          ? calculerProbabilitesButs(stats5, stats10)
-          : {};
+      const probabilitesButs = calculerProbabilitesButs(stats5, stats10);
+      const probabilitesPasses = calculerProbabilitesPasses(stats5, stats10);
+      const probabilitesPoints = calculerProbabilitesPoints(stats5, stats10);
 
       return {
         ...player,
@@ -647,14 +679,17 @@ async function getJoueursDesMatchs(categorie = "goals") {
         moyenneTirs10: stats10.moyenneTirs,
 
         ...probabilitesButs,
+        ...probabilitesPasses,
+        ...probabilitesPoints,
 
-        // Compatibilité avec l'ancienne interface.
-        ...(categorie === "goals"
-          ? {
-              probabilite: probabilitesButs.probabiliteBut1,
-              probabilite15: probabilitesButs.probabiliteBut2
-            }
-          : {}),
+        probabilite:
+          categorie === "assists"
+            ? probabilitesPasses.probabilitePasse1
+            : categorie === "points"
+              ? probabilitesPoints.probabilitePoint1
+              : probabilitesButs.probabiliteBut1,
+
+        probabilite15: probabilitesButs.probabiliteBut2,
 
         buteur15: stats5.buteur15,
         points15: stats5.points15,
@@ -691,7 +726,7 @@ app.get("/api/pronostics/points", async (req, res) => {
     const joueurs = await getJoueursDesMatchs("points");
 
     joueurs.sort(
-      (a, b) => b.moyennePoints10 - a.moyennePoints10
+      (a, b) => b.moyennePointsEstimee - a.moyennePointsEstimee
     );
 
     res.json(joueurs);
@@ -705,7 +740,7 @@ app.get("/api/passeur", async (req, res) => {
     const joueurs = await getJoueursDesMatchs("assists");
 
     joueurs.sort(
-      (a, b) => b.moyennePasses10 - a.moyennePasses10
+      (a, b) => b.moyennePassesEstimee - a.moyennePassesEstimee
     );
 
     res.json(joueurs);
@@ -742,13 +777,20 @@ app.get("/api/pronostics/buteurs15", async (req, res) => {
   try {
     const joueurs = await getJoueursDesMatchs("goals");
 
-    const resultats = joueurs.map(player => ({
-      ...player,
-
-      probabilite15:
+    const resultats = joueurs.map(player => {
+      const prob2 =
         player.probabiliteBut2 ??
-        probabilitePoisson(player.moyenneButs10, 2)
-    }));
+        probabilitePoisson(
+          player.moyenneButsEstimee ?? player.moyenneButs10,
+          2
+        );
+
+      return {
+        ...player,
+        probabiliteBut2: prob2,
+        probabilite15: prob2
+      };
+    });
 
     resultats.sort(
       (a, b) => b.probabilite15 - a.probabilite15
@@ -769,11 +811,26 @@ function creerCombinaisons(joueurs, taille) {
 
   function construire(depart, choix) {
     if (choix.length === taille) {
-      const moyenneButs = choix.reduce(
-        (sum, player) =>
-          sum + Math.max(0, nombre(player.moyenneButs10)),
-        0
+      const sommeMoyennesEstimees = Number(
+        choix.reduce(
+          (sum, player) =>
+            sum + Math.max(
+              0,
+              nombre(
+                player.moyenneButsEstimee ??
+                calculerMoyennePonderee(
+                  player.stats5,
+                  player.stats10,
+                  "moyenneButs"
+                )
+              )
+            ),
+          0
+        ).toFixed(3)
       );
+
+      const probCumul2 = probabilitePoisson(sommeMoyennesEstimees, 2);
+      const probCumul3 = probabilitePoisson(sommeMoyennesEstimees, 3);
 
       resultats.push({
         nom: choix.map(player => player.nom).join(" + "),
@@ -794,23 +851,20 @@ function creerCombinaisons(joueurs, taille) {
           buts10: player.buts10,
 
           moyenneButs10: player.moyenneButs10,
+          moyenneButsEstimee: player.moyenneButsEstimee,
 
           stats5: player.stats5,
           stats10: player.stats10
         })),
 
-        moyenneButs: Number(moyenneButs.toFixed(2)),
+        moyenneButs: Number(sommeMoyennesEstimees.toFixed(2)),
+        moyenneButsCumuleeEstimee: sommeMoyennesEstimees,
 
-        // Au moins 2 buts cumulés pour le groupe.
-        probabilite15: probabilitePoisson(
-          moyenneButs,
-          2
-        ),
-
-        probabilite25: probabilitePoisson(
-          moyenneButs,
-          3
-        )
+        // Au moins 2 buts cumulés et au moins 3 buts cumulés (modèle de Poisson)
+        probabiliteButs2: probCumul2,
+        probabiliteButs3: probCumul3,
+        probabilite15: probCumul2,
+        probabilite25: probCumul3
       });
 
       return;
@@ -824,7 +878,7 @@ function creerCombinaisons(joueurs, taille) {
   construire(0, []);
 
   return resultats.sort(
-    (a, b) => b.probabilite15 - a.probabilite15
+    (a, b) => b.probabiliteButs2 - a.probabiliteButs2
   );
 }
 
@@ -837,12 +891,20 @@ async function construireCombinaisons(taille) {
   for (const match of matchs) {
     const joueursDomicile = joueurs
       .filter(player => player.equipe === match.homeTeam)
-      .sort((a, b) => b.moyenneButs10 - a.moyenneButs10)
+      .sort(
+        (a, b) =>
+          (b.moyenneButsEstimee ?? b.moyenneButs10) -
+          (a.moyenneButsEstimee ?? a.moyenneButs10)
+      )
       .slice(0, 8);
 
     const joueursExterieur = joueurs
       .filter(player => player.equipe === match.awayTeam)
-      .sort((a, b) => b.moyenneButs10 - a.moyenneButs10)
+      .sort(
+        (a, b) =>
+          (b.moyenneButsEstimee ?? b.moyenneButs10) -
+          (a.moyenneButsEstimee ?? a.moyenneButs10)
+      )
       .slice(0, 8);
 
     const joueursMatch = [
@@ -867,7 +929,7 @@ async function construireCombinaisons(taille) {
 
   return resultats
     .sort(
-      (a, b) => b.probabilite15 - a.probabilite15
+      (a, b) => b.probabiliteButs2 - a.probabiliteButs2
     )
     .slice(0, 40);
 }
