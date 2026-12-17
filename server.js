@@ -144,7 +144,7 @@ async function nhlFetch(url, timeoutMs = 15000) {
   try {
     const response = await fetch(url, {
       headers: {
-        "User-Agent": "FlousFlous/2.1",
+        "User-Agent": "FlousFlous/2.2",
         Accept: "application/json"
       },
       signal: controller.signal
@@ -330,13 +330,15 @@ function statsJoueur(games, limit) {
 }
 
 async function getPlayerAnalysis(playerId) {
-  const games = await getPlayerGames(playerId);
+  const id = String(playerId || "").trim();
+  const games = await getPlayerGames(id);
   const stats5 = statsJoueur(games, 5);
   const stats10 = statsJoueur(games, 10);
   const goals = round2(moyennePonderee(stats5, stats10, "moyenneButs"));
   const points = round2(moyennePonderee(stats5, stats10, "moyennePoints"));
   const assists = round2(moyennePonderee(stats5, stats10, "moyennePasses"));
   return {
+    playerId: id,
     statistiques5: stats5,
     statistiques10: stats10,
     moyenneButsEstimee: goals,
@@ -421,7 +423,7 @@ function buildProchainMatchParEquipe(matches) {
 }
 
 // =====================================================
-// STATISTIQUES ÉQUIPES
+// STATISTIQUES ÉQUIPES ET EFFECTIFS PAR ÉQUIPE
 // =====================================================
 async function getStatsEquipe(equipe) {
   const code = String(equipe || "").trim().toUpperCase();
@@ -465,6 +467,98 @@ async function getStatsEquipe(equipe) {
   });
 }
 
+async function getClubSkaters(equipe) {
+  const code = String(equipe || "").trim().toUpperCase();
+  if (!code) throw new Error("Code équipe manquant.");
+  const cacheKey = `club_skaters_${code}_${SAISON}_${TYPE_MATCH}`;
+  const cached = getCached(cacheKey);
+  if (cached) return cached;
+
+  const [clubStatsRes, rosterRes] = await Promise.all([
+    nhlFetch(`https://api-web.nhle.com/v1/club-stats/${encodeURIComponent(code)}/${encodeURIComponent(SAISON)}/${TYPE_MATCH}`)
+      .catch(err => {
+        console.error(`Erreur club-stats ${code} :`, err.message);
+        return null;
+      }),
+    nhlFetch(`https://api-web.nhle.com/v1/roster/${encodeURIComponent(code)}/${encodeURIComponent(SAISON)}`)
+      .catch(err => {
+        console.error(`Erreur roster ${code} :`, err.message);
+        return null;
+      })
+  ]);
+
+  const rosterPositions = new Map();
+  const rosterNames = new Map();
+  const rosterPlayers = [
+    ...(rosterRes?.forwards || []),
+    ...(rosterRes?.defensemen || [])
+  ];
+  for (const rp of rosterPlayers) {
+    const pid = String(rp.playerId || rp.id || "").trim();
+    if (!pid) continue;
+    const pos = String(rp.positionCode || rp.position || "").trim().toUpperCase();
+    if (pos) rosterPositions.set(pid, pos);
+    const fullName = nomJoueur(rp);
+    if (fullName) rosterNames.set(pid, fullName);
+  }
+
+  const rawSkaters = Array.isArray(clubStatsRes?.skaters) ? clubStatsRes.skaters : [];
+  if (!rawSkaters.length && !rosterPlayers.length) {
+    throw new Error(`Aucun patineur trouvé pour l'équipe ${code} en ${SAISON} (type ${TYPE_MATCH}).`);
+  }
+
+  const byPlayerId = new Map();
+  for (const sk of rawSkaters) {
+    const pid = String(sk.playerId || sk.id || "").trim();
+    if (!pid) continue;
+    const name = nomJoueur(sk) || rosterNames.get(pid) || "";
+    if (!name) continue;
+    const position = String(sk.positionCode || sk.position || rosterPositions.get(pid) || "").trim().toUpperCase();
+
+    byPlayerId.set(pid, {
+      id: pid,
+      playerId: pid,
+      nom: name,
+      name,
+      equipe: code,
+      team: code,
+      position,
+      butsSaison: nombre(sk.goals),
+      passesSaison: nombre(sk.assists),
+      pointsSaison: nombre(sk.points),
+      tirsSaison: nombre(sk.shots),
+      matchsSaison: nombre(sk.gamesPlayed),
+      photo: photoJoueur(pid, code)
+    });
+  }
+
+  for (const rp of rosterPlayers) {
+    const pid = String(rp.playerId || rp.id || "").trim();
+    if (!pid || byPlayerId.has(pid)) continue;
+    const name = nomJoueur(rp);
+    if (!name) continue;
+    const position = String(rp.positionCode || rp.position || "").trim().toUpperCase();
+    byPlayerId.set(pid, {
+      id: pid,
+      playerId: pid,
+      nom: name,
+      name,
+      equipe: code,
+      team: code,
+      position,
+      butsSaison: 0,
+      passesSaison: 0,
+      pointsSaison: 0,
+      tirsSaison: 0,
+      matchsSaison: 0,
+      photo: photoJoueur(pid, code)
+    });
+  }
+
+  const list = [...byPlayerId.values()];
+  return setCached(cacheKey, list);
+}
+
 // =====================================================
 // LEADERS NHL
 // =====================================================
@@ -499,45 +593,8 @@ app.get("/api/joueur/:playerId", async (req, res) => {
 });
 
 // =====================================================
-// RÉSUMÉ JOUEURS NHL ET ANALYSE DES MATCHS
+// ANALYSE DES JOUEURS DES MATCHS ACTIFS — CORRIGÉ
 // =====================================================
-async function getSkaterSummary(category = "goals") {
-  const cacheKey = `summary_${category}_${SAISON}_${TYPE_MATCH}`;
-  const cached = getCached(cacheKey);
-  if (cached) return cached;
-
-  const url = `https://api-web.nhle.com/v1/skater-stats-leaders/${SAISON}/${TYPE_MATCH}?categories=${encodeURIComponent(category)}&limit=-1`;
-  const data = await nhlFetch(url);
-  let rows = [];
-  if (Array.isArray(data)) rows = data;
-  else if (Array.isArray(data[category])) rows = data[category];
-  else if (Array.isArray(data.data)) rows = data.data;
-  else if (Array.isArray(data.skaterStats)) rows = data.skaterStats;
-
-  if (!rows.length) {
-    throw new Error(`Aucun joueur reçu de l'API NHL pour ${category}. Réponse : ${JSON.stringify(data).slice(0, 500)}`);
-  }
-
-  const players = rows.map(player => {
-    const id = player.playerId || player.id;
-    const name = nomJoueur(player);
-    return {
-      ...player,
-      playerId: id,
-      skaterFullName: name,
-      teamAbbrev: player.teamAbbrev || player.teamAbbreviation || player.team?.abbrev || "",
-      goals: nombre(player.goals),
-      assists: nombre(player.assists),
-      points: nombre(player.points),
-      shots: nombre(player.shots),
-      gamesPlayed: nombre(player.gamesPlayed)
-    };
-  }).filter(player => player.playerId && player.skaterFullName && abbrevEquipe(player));
-
-  if (!players.length) throw new Error(`L'API NHL n'a retourné aucun joueur exploitable pour ${category}.`);
-  return setCached(cacheKey, players);
-}
-
 async function getJoueursDesMatchs(category = "goals") {
   const cacheKey = `joueurs_matchs_${category}_${SAISON}_${TYPE_MATCH}`;
   const cached = getCached(cacheKey);
@@ -546,58 +603,40 @@ async function getJoueursDesMatchs(category = "goals") {
   const matches = await getMatchsActifs();
   if (!matches.length) return [];
 
-  const rows = await getSkaterSummary(category);
   const matchByTeam = buildProchainMatchParEquipe(matches);
-  const activeTeams = new Set(matchByTeam.keys());
-  const teamStats = new Map();
+  const activeTeams = [...matchByTeam.keys()];
+  const activeTeamSet = new Set(activeTeams);
 
-  await runWithConcurrency([...activeTeams], 5, async team => {
+  const teamStats = new Map();
+  const teamSkaters = new Map();
+
+  await runWithConcurrency(activeTeams, 6, async team => {
     try { teamStats.set(team, await getStatsEquipe(team)); }
     catch (error) {
       console.error(`Stats équipe ${team} indisponibles :`, error.message);
       teamStats.set(team, null);
     }
+    try { teamSkaters.set(team, await getClubSkaters(team)); }
+    catch (error) {
+      console.error(`Effectif/stats ${team} indisponibles :`, error.message);
+      teamSkaters.set(team, []);
+    }
   });
 
-  const playersById = new Map();
-  for (const player of rows) {
-    const id = String(player.playerId);
-    const team = abbrevEquipe(player);
-    const name = nomJoueur(player);
-    if (!id || !name || !activeTeams.has(team)) continue;
-
-    if (!playersById.has(id)) {
-      playersById.set(id, {
-        id,
-        playerId: id,
-        nom: name,
-        name,
-        equipe: team,
-        team,
-        position: String(player.positionCode || player.position || "").toUpperCase(),
-        butsSaison: nombre(player.goals),
-        passesSaison: nombre(player.assists),
-        pointsSaison: nombre(player.points),
-        tirsSaison: nombre(player.shots),
-        matchsSaison: nombre(player.gamesPlayed),
-        photo: photoJoueur(id, team)
-      });
-    }
-  }
-
-  const allPlayers = [...playersById.values()];
   const selection = [];
 
   for (const team of activeTeams) {
     const match = matchByTeam.get(team);
     const opponent = match.homeTeam === team ? match.awayTeam : match.homeTeam;
-    const teamPlayers = allPlayers.filter(player => player.equipe === team);
+    const teamPlayers = (teamSkaters.get(team) || []).filter(
+      player => activeTeamSet.has(player.equipe) && player.equipe === team
+    );
 
     const topSeason = [...teamPlayers]
       .sort((a, b) => {
-        if (category === "assists") return b.passesSaison - a.passesSaison;
-        if (category === "points") return b.pointsSaison - a.pointsSaison;
-        return b.butsSaison - a.butsSaison;
+        if (category === "assists") return b.passesSaison - a.passesSaison || b.pointsSaison - a.pointsSaison;
+        if (category === "points") return b.pointsSaison - a.pointsSaison || b.butsSaison - a.butsSaison;
+        return b.butsSaison - a.butsSaison || b.tirsSaison - a.tirsSaison;
       })
       .slice(0, 8);
     const topIds = new Set(topSeason.map(player => String(player.id)));
@@ -611,19 +650,37 @@ async function getJoueursDesMatchs(category = "goals") {
       .slice(0, 4);
 
     for (const player of [...topSeason, ...opportunities]) {
-      selection.push({ ...player, adversaire: opponent, match });
+      selection.push({
+        id: String(player.id),
+        playerId: String(player.id),
+        nom: player.nom,
+        name: player.name,
+        equipe: team,
+        team,
+        position: player.position,
+        butsSaison: player.butsSaison,
+        passesSaison: player.passesSaison,
+        pointsSaison: player.pointsSaison,
+        tirsSaison: player.tirsSaison,
+        matchsSaison: player.matchsSaison,
+        photo: photoJoueur(player.id, team),
+        adversaire: opponent,
+        match
+      });
     }
   }
 
   const uniquePlayers = [...new Map(selection.map(player => [String(player.id), player])).values()];
+
   const analyses = await runWithConcurrency(uniquePlayers, 8, async player => {
     try {
-      const games = await getPlayerGames(player.id);
+      const individualId = String(player.id);
+      const games = await getPlayerGames(individualId);
       const stats5 = statsJoueur(games, 5);
       const stats10 = statsJoueur(games, 10);
 
       if (stats5.matchs === 0 || stats10.matchs === 0) {
-        console.warn(`Joueur ignoré : historique vide pour ${player.nom} (${player.id}).`);
+        console.warn(`Joueur ignoré : historique vide pour ${player.nom} (${individualId}).`);
         return null;
       }
 
@@ -646,6 +703,8 @@ async function getJoueursDesMatchs(category = "goals") {
 
       return {
         ...player,
+        id: individualId,
+        playerId: individualId,
         stats5,
         stats10,
         statistiques5: stats5,
@@ -759,6 +818,7 @@ function creerCombinaisons(players, size, match) {
           name: player.nom,
           equipe: player.equipe,
           team: player.equipe,
+          adversaire: player.adversaire,
           photo: player.photo,
           buts5: player.buts5,
           buts10: player.buts10,
