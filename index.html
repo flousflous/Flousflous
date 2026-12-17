@@ -1,101 +1,300 @@
+
 <!DOCTYPE html>
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FlousFlous - Pronostics NHL</title>
+
 <style>
-:root{--bg:#0b1220;--panel:#131f32;--panel2:#1a2940;--line:#263954;--txt:#eef5ff;--muted:#9db0c9;--blue:#38bdf8;--green:#34d399;--orange:#fbbf24;--red:#fb7185}
+:root{
+  --bg:#0b1220;
+  --panel:#131f32;
+  --panel2:#1a2940;
+  --line:#263954;
+  --txt:#eef5ff;
+  --muted:#9db0c9;
+  --blue:#38bdf8;
+  --green:#34d399;
+  --orange:#fbbf24;
+  --red:#fb7185;
+}
+
 *{box-sizing:border-box}
-body{margin:0;background:linear-gradient(180deg,#0b1220,#101b2c);color:var(--txt);font-family:Arial,sans-serif;padding:16px}
+
+body{
+  margin:0;
+  background:linear-gradient(180deg,#0b1220,#101b2c);
+  color:var(--txt);
+  font-family:Arial,sans-serif;
+  padding:16px;
+}
+
 .wrap{max-width:1150px;margin:auto}
+
 header{text-align:center;padding:12px 0 18px}
-h1{margin:0;color:var(--blue);font-size:30px;letter-spacing:.5px}
-.subtitle{color:var(--muted);margin-top:7px;font-size:13px}
-.toolbar{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:14px 0}
-button,select{background:var(--panel2);border:1px solid var(--line);color:var(--txt);padding:11px 14px;border-radius:10px;font-weight:700;cursor:pointer}
-button.active,button:hover{background:#075985;border-color:var(--blue)}
+
+h1{
+  margin:0;
+  color:var(--blue);
+  font-size:30px;
+  letter-spacing:.5px;
+}
+
+.subtitle{
+  color:var(--muted);
+  margin-top:7px;
+  font-size:13px;
+}
+
+.toolbar{
+  display:flex;
+  gap:8px;
+  flex-wrap:wrap;
+  justify-content:center;
+  margin:14px 0;
+}
+
+button{
+  background:var(--panel2);
+  border:1px solid var(--line);
+  color:var(--txt);
+  padding:11px 14px;
+  border-radius:10px;
+  font-weight:700;
+  cursor:pointer;
+}
+
+button.active,button:hover{
+  background:#075985;
+  border-color:var(--blue);
+}
+
 button:disabled{opacity:.5;cursor:wait}
-.status{color:var(--muted);font-size:13px;text-align:center;min-height:20px;margin:8px}
-.tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;margin:18px 0}
+
+.status{
+  color:var(--muted);
+  font-size:13px;
+  text-align:center;
+  min-height:20px;
+  margin:8px;
+}
+
+.tabs{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(125px,1fr));
+  gap:8px;
+  margin:18px 0;
+}
+
 .tab{width:100%;min-height:43px}
+
 .section{display:none}
 .section.active{display:block}
-.section-title{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:20px 0 12px}
+
+.section-title{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  flex-wrap:wrap;
+  margin:20px 0 12px;
+}
+
 h2{font-size:21px;color:var(--blue);margin:0}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:13px;box-shadow:0 6px 20px #0002}
-.cardhead{display:flex;gap:12px;align-items:center}
-.photo{width:62px;height:62px;border-radius:50%;object-fit:cover;background:#263954;border:2px solid #385575;flex-shrink:0}
+
+.grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  gap:12px;
+}
+
+.card{
+  background:var(--panel);
+  border:1px solid var(--line);
+  border-radius:14px;
+  padding:13px;
+  box-shadow:0 6px 20px #0002;
+}
+
+.cardhead{
+  display:flex;
+  gap:12px;
+  align-items:center;
+}
+
+.photo{
+  width:62px;
+  height:62px;
+  border-radius:50%;
+  object-fit:cover;
+  background:#263954;
+  border:2px solid #385575;
+  flex-shrink:0;
+}
+
 .name{font-weight:800;font-size:16px}
-.team{font-size:12px;color:var(--muted);margin-top:4px}
-.tag{display:inline-block;background:#12344a;color:#7dd3fc;padding:4px 8px;border-radius:20px;font-size:11px;margin-top:6px}
-.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-top:12px}
-.stat{background:var(--panel2);border-radius:8px;padding:8px;text-align:center}
-.stat b{display:block;font-size:17px;color:var(--green)}
-.stat small{color:var(--muted);font-size:10px}
-.prob{margin-top:10px;color:var(--orange);font-size:13px;font-weight:bold}
-.empty,.error{background:var(--panel);border:1px dashed var(--line);padding:20px;border-radius:12px;color:var(--muted);text-align:center}
-.match{font-size:12px;color:var(--muted);margin-top:8px}
-footer{text-align:center;color:#71849e;font-size:11px;margin:30px 0 12px}
-@media(max-width:480px){body{padding:10px}h1{font-size:25px}.grid{grid-template-columns:1fr}}
+
+.team{
+  font-size:12px;
+  color:var(--muted);
+  margin-top:4px;
+}
+
+.tag{
+  display:inline-block;
+  background:#12344a;
+  color:#7dd3fc;
+  padding:4px 8px;
+  border-radius:20px;
+  font-size:11px;
+  margin-top:6px;
+}
+
+.stats{
+  display:grid;
+  grid-template-columns:repeat(3,1fr);
+  gap:7px;
+  margin-top:12px;
+}
+
+.stat{
+  background:var(--panel2);
+  border-radius:8px;
+  padding:8px;
+  text-align:center;
+  min-width:0;
+}
+
+.stat b{
+  display:block;
+  font-size:17px;
+  color:var(--green);
+  overflow-wrap:anywhere;
+}
+
+.stat small{
+  color:var(--muted);
+  font-size:10px;
+}
+
+.prob{
+  margin-top:10px;
+  color:var(--orange);
+  font-size:13px;
+  font-weight:bold;
+}
+
+.empty,.error{
+  background:var(--panel);
+  border:1px dashed var(--line);
+  padding:20px;
+  border-radius:12px;
+  color:var(--muted);
+  text-align:center;
+  grid-column:1/-1;
+}
+
+.error{border-color:var(--red)}
+
+.match{
+  font-size:12px;
+  color:var(--muted);
+  margin-top:8px;
+  line-height:1.5;
+}
+
+footer{
+  text-align:center;
+  color:#71849e;
+  font-size:11px;
+  margin:30px 0 12px;
+}
+
+@media(max-width:480px){
+  body{padding:10px}
+  h1{font-size:25px}
+  .grid{grid-template-columns:1fr}
+}
 </style>
 </head>
+
 <body>
 <div class="wrap">
+
 <header>
-<h1>🏒 FLOUSFLOUS</h1>
-<div class="subtitle">Assistant de pronostics NHL · Analyse et statistiques · Aucun pari automatique</div>
+  <h1>🏒 FLOUSFLOUS</h1>
+  <div class="subtitle">
+    Assistant de pronostics NHL · Analyse et statistiques · Aucun pari automatique
+  </div>
 </header>
 
 <div class="toolbar">
-<button id="refreshBtn" onclick="refreshAll()">↻ Actualiser les données</button>
-<select id="daySelect" aria-label="Journée">
-<option value="today">Matchs du jour</option>
-</select>
+  <button id="refreshBtn" onclick="refreshAll()">↻ Actualiser les données</button>
 </div>
+
 <div id="status" class="status">Prêt à charger les données.</div>
 
 <nav class="tabs" aria-label="Rubriques">
-<button class="tab active" data-tab="buteurs">🎯 Buteurs</button>
-<button class="tab" data-tab="points">⭐ Points</button>
-<button class="tab" data-tab="passeurs">🅰️ Passeurs</button>
-<button class="tab" data-tab="defenseurs">🛡️ Défenseurs</button>
-<button class="tab" data-tab="duos">👥 Duos</button>
-<button class="tab" data-tab="trios">🔥 Trios</button>
-<button class="tab" data-tab="plus15">➕ Plus de 1,5</button>
-<button class="tab" data-tab="matchs">🏒 Matchs</button>
+  <button class="tab active" data-tab="buteurs">🎯 Buteurs</button>
+  <button class="tab" data-tab="points">⭐ Points</button>
+  <button class="tab" data-tab="passeurs">🅰️ Passeurs</button>
+  <button class="tab" data-tab="defenseurs">🛡️ Défenseurs</button>
+  <button class="tab" data-tab="duos">👥 Duos</button>
+  <button class="tab" data-tab="trios">🔥 Trios</button>
+  <button class="tab" data-tab="plus15">➕ Plus de 1,5</button>
+  <button class="tab" data-tab="matchs">🏒 Matchs</button>
 </nav>
 
 <section id="buteurs" class="section active">
-<div class="section-title"><h2>🎯 Pronostics buteurs</h2></div><div id="content-buteurs" class="grid"></div>
-</section>
-<section id="points" class="section">
-<div class="section-title"><h2>⭐ Pronostics points</h2></div><div id="content-points" class="grid"></div>
-</section>
-<section id="passeurs" class="section">
-<div class="section-title"><h2>🅰️ Pronostics passeurs</h2></div><div id="content-passeurs" class="grid"></div>
-</section>
-<section id="defenseurs" class="section">
-<div class="section-title"><h2>🛡️ Défenseurs</h2></div><div id="content-defenseurs" class="grid"></div>
-</section>
-<section id="duos" class="section">
-<div class="section-title"><h2>👥 Duos de buteurs</h2></div><div id="content-duos" class="grid"></div>
-</section>
-<section id="trios" class="section">
-<div class="section-title"><h2>🔥 Trios de buteurs</h2></div><div id="content-trios" class="grid"></div>
-</section>
-<section id="plus15" class="section">
-<div class="section-title"><h2>➕ Sélection +1,5 but</h2></div>
-<div class="empty" id="plus15-note">Rubrique séparée : elle ne remplace pas les pronostics buteurs ou points. Chargement des données disponibles…</div>
-<div id="content-plus15" class="grid"></div>
-</section>
-<section id="matchs" class="section">
-<div class="section-title"><h2>🏒 Matchs et buts estimés</h2></div><div id="content-matchs" class="grid"></div>
+  <div class="section-title"><h2>🎯 Pronostics buteurs</h2></div>
+  <div id="content-buteurs" class="grid"></div>
 </section>
 
-<footer>FlousFlous · Les statistiques sont indicatives et ne garantissent aucun résultat.</footer>
+<section id="points" class="section">
+  <div class="section-title"><h2>⭐ Pronostics points</h2></div>
+  <div id="content-points" class="grid"></div>
+</section>
+
+<section id="passeurs" class="section">
+  <div class="section-title"><h2>🅰️ Pronostics passeurs</h2></div>
+  <div id="content-passeurs" class="grid"></div>
+</section>
+
+<section id="defenseurs" class="section">
+  <div class="section-title"><h2>🛡️ Défenseurs</h2></div>
+  <div id="content-defenseurs" class="grid"></div>
+</section>
+
+<section id="duos" class="section">
+  <div class="section-title"><h2>👥 Duos de buteurs</h2></div>
+  <div id="content-duos" class="grid"></div>
+</section>
+
+<section id="trios" class="section">
+  <div class="section-title"><h2>🔥 Trios de buteurs</h2></div>
+  <div id="content-trios" class="grid"></div>
+</section>
+
+<section id="plus15" class="section">
+  <div class="section-title"><h2>➕ Sélection +1,5 but</h2></div>
+  <div id="plus15-note" class="empty">
+    Recherche des joueurs ayant une probabilité estimée de marquer au moins 2 buts.
+  </div>
+  <div id="content-plus15" class="grid"></div>
+</section>
+
+<section id="matchs" class="section">
+  <div class="section-title"><h2>🏒 Matchs et buts estimés</h2></div>
+  <div id="content-matchs" class="grid"></div>
+</section>
+
+<footer>
+  FlousFlous · Les statistiques sont indicatives et ne garantissent aucun résultat.
+</footer>
+
 </div>
+
 <script>
 const ENDPOINTS={
   buteurs:"/api/pronostics/buteurs",
@@ -106,107 +305,506 @@ const ENDPOINTS={
   trios:"/api/trios",
   matchs:"/api/matchs/buts"
 };
+
 const $=id=>document.getElementById(id);
 let cache={};
 
-document.querySelectorAll(".tab").forEach(btn=>btn.addEventListener("click",()=>{
-  document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b===btn));
-  document.querySelectorAll(".section").forEach(s=>s.classList.toggle("active",s.id===btn.dataset.tab));
-}));
+document.querySelectorAll(".tab").forEach(btn=>{
+  btn.addEventListener("click",()=>{
+    document.querySelectorAll(".tab").forEach(b=>{
+      b.classList.toggle("active",b===btn);
+    });
+
+    document.querySelectorAll(".section").forEach(s=>{
+      s.classList.toggle("active",s.id===btn.dataset.tab);
+    });
+  });
+});
 
 function first(obj,keys,fallback="—"){
-  for(const k of keys){const v=obj?.[k];if(v!==undefined&&v!==null&&v!=="")return v;}
+  for(const k of keys){
+    const v=obj?.[k];
+    if(v!==undefined && v!==null && v!==""){
+      return v;
+    }
+  }
   return fallback;
 }
+
 function arr(data){
   if(Array.isArray(data))return data;
-  for(const k of ["joueurs","pronostics","resultats","data","leaders","combinaisons","matchs","duos","trios","buteurs","points"])
+
+  for(const k of [
+    "joueurs",
+    "pronostics",
+    "resultats",
+    "data",
+    "leaders",
+    "combinaisons",
+    "matchs",
+    "duos",
+    "trios",
+    "buteurs",
+    "points"
+  ]){
     if(Array.isArray(data?.[k]))return data[k];
+  }
+
   return [];
 }
-function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
-function photoOf(p){
-  return first(p,["photo","headshot","image","imageUrl","urlPhoto"],"");
+
+function esc(s){
+  return String(s??"").replace(/[&<>"']/g,c=>({
+    "&":"&amp;",
+    "<":"&lt;",
+    ">":"&gt;",
+    '"':"&quot;",
+    "'":"&#39;"
+  }[c]));
 }
-function statsBlock(p){
+
+function photoOf(p){
+  return first(p,[
+    "photo",
+    "headshot",
+    "image",
+    "imageUrl",
+    "urlPhoto"
+  ],"");
+}
+
+function afficherValeur(v){
+  if(v===undefined || v===null || v==="")return "—";
+  return v;
+}
+
+function afficherProbabilite(v){
+  if(v===undefined || v===null || v==="")return "";
+  const valeur=String(v);
+  return valeur.includes("%")?valeur:valeur+"%";
+}
+
+function opponentInfo(p){
+  const m=p.match;
+
+  if(m && typeof m==="object"){
+    const home=first(m,["homeTeam","homeName","domicile"],"");
+    const away=first(m,["awayTeam","awayName","exterieur"],"");
+    const team=first(p,["equipe","team","teamAbbrev","club"],"");
+
+    if(home && away){
+      const opponent=team===home?away:team===away?home:"";
+      if(opponent)return "VS "+opponent;
+      return home+" - "+away;
+    }
+  }
+
+  const opponent=first(p,["adversaire","opponent","equipeAdverse"],"");
+  if(opponent!=="")return "VS "+opponent;
+
+  if(typeof m==="string" && m!==""){
+    return "Match : "+m;
+  }
+
+  return "";
+}
+
+function statsBlock(p,kind){
   const s5=p.statistiques5||p.stats5||{};
   const s10=p.statistiques10||p.stats10||{};
+
+  let values=[];
+
+  if(kind==="buteurs" || kind==="plus15"){
+    values=[
+      [first(s5,["buts"],first(p,["buts5","buts"],"—")),"Buts / 5 matchs"],
+      [first(s10,["buts"],first(p,["buts10"],"—")),"Buts / 10 matchs"],
+      [first(s10,["moyenneButs"],first(p,["moyenneButs10","moyenneButs"],"—")),"Moyenne buts / match"]
+    ];
+  }
+
+  else if(kind==="points"){
+    values=[
+      [first(s5,["points"],first(p,["points5","points"],"—")),"Points / 5 matchs"],
+      [first(s10,["points"],first(p,["points10"],"—")),"Points / 10 matchs"],
+      [first(s10,["moyennePoints"],first(p,["moyennePoints10","moyennePoints"],"—")),"Moyenne points / match"]
+    ];
+  }
+
+  else if(kind==="passeurs"){
+    values=[
+      [first(s5,["passes"],first(p,["passes5","passes"],"—")),"Passes / 5 matchs"],
+      [first(s10,["passes"],first(p,["passes10"],"—")),"Passes / 10 matchs"],
+      [first(s10,["moyennePasses"],first(p,["moyennePasses10","moyennePasses"],"—")),"Moyenne passes / match"]
+    ];
+  }
+
+  else{
+    values=[
+      [first(s5,["buts"],first(p,["buts5","buts"],"—")),"Buts / 5 matchs"],
+      [first(s5,["points"],first(p,["points5","points"],"—")),"Points / 5 matchs"],
+      [first(s5,["tirs"],first(p,["tirs5","tirs"],"—")),"Tirs / 5 matchs"]
+    ];
+  }
+
   const games=first(s5,["matchs"],first(p,["matchs5"],"—"));
-  const goals=first(s5,["buts"],first(p,["buts5","buts"],"—"));
-  const points=first(s5,["points"],first(p,["points5","points"],"—"));
-  const shots=first(s5,["tirs"],first(p,["tirs5","tirs"],"—"));
   const rate=first(s5,["regularite","tauxReussite"],first(p,["regularite"],"—"));
-  const g10=first(s10,["buts"],first(p,["buts10"],"—"));
-  return `<div class="stats">
-    <div class="stat"><b>${esc(goals)}</b><small>Buts / 5 matchs</small></div>
-    <div class="stat"><b>${esc(points)}</b><small>Points / 5 matchs</small></div>
-    <div class="stat"><b>${esc(shots)}</b><small>Tirs / 5 matchs</small></div>
-  </div><div class="match">Matchs analysés : ${esc(games)} · Buts sur 10 matchs : ${esc(g10)} · Régularité : ${esc(rate)}${String(rate).includes("%")?"":"%"}</div>`;
+  const opponent=opponentInfo(p);
+
+  return `
+    <div class="stats">
+      ${values.map(v=>`
+        <div class="stat">
+          <b>${esc(afficherValeur(v[0]))}</b>
+          <small>${esc(v[1])}</small>
+        </div>
+      `).join("")}
+    </div>
+    <div class="match">
+      ${opponent?esc(opponent)+" · ":""}
+      Matchs analysés : ${esc(games)}
+      ${rate!=="—"?" · Régularité : "+esc(rate)+(String(rate).includes("%")?"":"%"):""}
+    </div>
+  `;
 }
+
 function playerCard(p,kind){
-  const name=first(p,["nom","nomJoueur","playerName","skaterFullName","fullName","name"],"Joueur NHL");
-  const team=first(p,["equipe","team","teamAbbrev","club"],"");
+  const name=first(p,[
+    "nom",
+    "nomJoueur",
+    "playerName",
+    "skaterFullName",
+    "fullName",
+    "name"
+  ],"Joueur NHL");
+
+  const team=first(p,[
+    "equipe",
+    "team",
+    "teamAbbrev",
+    "club"
+  ],"");
+
   const img=photoOf(p);
-  const title=kind==="duos"?"Duo":kind==="trios"?"Trio":kind==="plus15"?"+1,5":kind;
-  const prob=first(p,["probabilite15","probabilite","probability","chance"],"");
-  return `<article class="card"><div class="cardhead">
-    ${img?`<img class="photo" src="${esc(img)}" alt="" onerror="this.style.display='none'">`:`<div class="photo"></div>`}
-    <div><div class="name">${esc(name)}</div><div class="team">${esc(team)}</div><span class="tag">${esc(title)}</span></div>
-  </div>${statsBlock(p)}${prob!==""?`<div class="prob">Probabilité estimée : ${esc(prob)}${String(prob).includes("%")?"":"%"}</div>`:""}</article>`;
+
+  const titles={
+    buteurs:"Buteur",
+    points:"Points",
+    passeurs:"Passeur",
+    defenseurs:"Défenseur",
+    plus15:"+1,5 but"
+  };
+
+  const prob=first(p,[
+    "probabilite15",
+    "probabilite",
+    "probability",
+    "chance"
+  ],"");
+
+  return `
+    <article class="card">
+      <div class="cardhead">
+        ${
+          img
+          ? `<img class="photo" src="${esc(img)}" alt=""
+               onerror="this.style.display='none'">`
+          : `<div class="photo"></div>`
+        }
+
+        <div>
+          <div class="name">${esc(name)}</div>
+          <div class="team">${esc(team)}</div>
+          <span class="tag">${esc(titles[kind]||kind)}</span>
+        </div>
+      </div>
+
+      ${statsBlock(p,kind)}
+
+      ${
+        prob!==""
+        ? `<div class="prob">Probabilité estimée : ${esc(afficherProbabilite(prob))}</div>`
+        : ""
+      }
+    </article>
+  `;
 }
+
 function comboCard(c,kind){
-  const players=arr(c).length?arr(c):(c.joueurs||c.players||c.selection||[]);
-  const names=Array.isArray(players)?players.map(p=>typeof p==="string"?p:first(p,["nom","nomJoueur","name","playerName"],"Joueur")).join(" + "):"";
-  const label=first(c,["nom","combinaison","label","match"],names||"Combinaison");
-  const prob=first(c,["probabilite15","probabilite","probability"],"");
-  const avg=first(c,["moyenneButs","butsMoyens","totalMoyen"],"");
-  return `<article class="card"><div class="name">${esc(label)}</div><span class="tag">${kind==="duos"?"2 joueurs":"3 joueurs"}</span>
-  ${players.length?`<div class="match">${players.map(p=>typeof p==="string"?esc(p):esc(first(p,["nom","nomJoueur","name"],"Joueur"))).join(" · ")}</div>`:""}
-  <div class="stats"><div class="stat"><b>${esc(avg)}</b><small>Moyenne buts</small></div><div class="stat"><b>${esc(prob)}</b><small>Probabilité +1,5</small></div><div class="stat"><b>${players.length||"—"}</b><small>Joueurs</small></div></div></article>`;
+  const players=c.joueurs||c.players||c.selection||[];
+
+  const names=Array.isArray(players)
+    ? players.map(p=>
+        typeof p==="string"
+        ? p
+        : first(p,["nom","nomJoueur","name","playerName"],"Joueur")
+      ).join(" + ")
+    : "";
+
+  const label=first(c,[
+    "nom",
+    "combinaison",
+    "label"
+  ],names||"Combinaison");
+
+  const match=first(c,[
+    "match",
+    "affiche",
+    "rencontre"
+  ],"");
+
+  const prob=first(c,[
+    "probabilite15",
+    "probabilite",
+    "probability"
+  ],"—");
+
+  const avg=first(c,[
+    "moyenneButs",
+    "butsMoyens",
+    "totalMoyen",
+    "moyenneTotale"
+  ],"—");
+
+  return `
+    <article class="card">
+      <div class="name">${esc(label)}</div>
+      <span class="tag">${kind==="duos"?"Duo · 2 joueurs":"Trio · 3 joueurs"}</span>
+
+      ${match?`<div class="match">🏒 ${esc(match)}</div>`:""}
+
+      ${
+        players.length
+        ? `<div class="match">${players.map(p=>
+            typeof p==="string"
+            ? esc(p)
+            : esc(first(p,["nom","nomJoueur","name"],"Joueur"))
+          ).join(" · ")}</div>`
+        : ""
+      }
+
+      <div class="stats">
+        <div class="stat">
+          <b>${esc(avg)}</b>
+          <small>Moyenne buts cumulée</small>
+        </div>
+
+        <div class="stat">
+          <b>${esc(afficherProbabilite(prob))}</b>
+          <small>Probabilité 2 buts ou plus</small>
+        </div>
+
+        <div class="stat">
+          <b>${players.length||"—"}</b>
+          <small>Joueurs</small>
+        </div>
+      </div>
+    </article>
+  `;
 }
+
 async function load(key,url){
   const target=$("content-"+key);
   target.innerHTML='<div class="empty">Chargement…</div>';
+
   try{
     const r=await fetch(url,{cache:"no-store"});
-    if(!r.ok)throw new Error("Erreur HTTP "+r.status);
-    const data=await r.json();cache[key]=data;
+
+    if(!r.ok){
+      throw new Error("Erreur HTTP "+r.status);
+    }
+
+    const data=await r.json();
+    cache[key]=data;
+
     const items=arr(data);
-    if(!items.length){target.innerHTML='<div class="empty">Aucune donnée disponible pour cette rubrique.</div>';return;}
-    target.innerHTML=items.map(x=>(key==="duos"||key==="trios")?comboCard(x,key):playerCard(x,key)).join("");
-  }catch(e){target.innerHTML=`<div class="error">Impossible de charger cette rubrique.<br><small>${esc(e.message)}</small></div>`;}
-}
-async function loadPlus15(){
-  const target=$("content-plus15"),note=$("plus15-note");
-  target.innerHTML="";
-  try{
-    const r=await fetch("/api/pronostics/buteurs15",{cache:"no-store"});
-    if(!r.ok)throw new Error("endpoint indisponible");
-    const data=await r.json(),items=arr(data);
-    if(!items.length)throw new Error("aucune sélection retournée");
-    note.style.display="none";target.innerHTML=items.map(x=>playerCard(x,"plus15")).join("");
-  }catch(_){
-    note.textContent="La rubrique +1,5 est bien séparée dans l’interface, mais le serveur actuel ne fournit pas encore de données dédiées à ce marché. Les rubriques Buteurs et Points restent indépendantes.";
-    note.style.display="block";
+
+    if(!items.length){
+      target.innerHTML='<div class="empty">Aucune donnée disponible pour cette rubrique.</div>';
+      return;
+    }
+
+    target.innerHTML=items.map(x=>
+      key==="duos"||key==="trios"
+      ? comboCard(x,key)
+      : playerCard(x,key)
+    ).join("");
+
+  }catch(e){
+    target.innerHTML=`
+      <div class="error">
+        Impossible de charger cette rubrique.
+        <br>
+        <small>${esc(e.message)}</small>
+      </div>
+    `;
   }
 }
-async function loadMatches(){
-  const target=$("content-matchs");target.innerHTML='<div class="empty">Chargement…</div>';
+
+async function loadPlus15(){
+  const target=$("content-plus15");
+  const note=$("plus15-note");
+
+  target.innerHTML='<div class="empty">Chargement…</div>';
+
   try{
-    const r=await fetch("/api/matchs/buts",{cache:"no-store"});if(!r.ok)throw new Error("Erreur HTTP "+r.status);
-    const items=arr(await r.json());
-    if(!items.length){target.innerHTML='<div class="empty">Aucun match disponible.</div>';return;}
-    target.innerHTML=items.map(m=>`<article class="card"><div class="name">${esc(first(m,["match","affiche","nom"],first(m,["domicile","homeTeam","equipeDomicile"],"Équipe domicile")+" - "+first(m,["exterieur","awayTeam","equipeExterieure"],"Équipe extérieur")))}</div><div class="stats"><div class="stat"><b>${esc(first(m,["moyenneDomicile","butsDomicile","homeGoals"],"—"))}</b><small>Domicile</small></div><div class="stat"><b>${esc(first(m,["totalEstime","moyenneTotale","butsEstimes"],"—"))}</b><small>Total estimé</small></div><div class="stat"><b>${esc(first(m,["moyenneExterieur","butsExterieur","awayGoals"],"—"))}</b><small>Extérieur</small></div></div></article>`).join("");
-  }catch(e){target.innerHTML=`<div class="error">Impossible de charger les matchs.<br><small>${esc(e.message)}</small></div>`;}
+    const r=await fetch("/api/pronostics/buteurs15",{
+      cache:"no-store"
+    });
+
+    if(!r.ok){
+      throw new Error("Erreur HTTP "+r.status);
+    }
+
+    const data=await r.json();
+    const items=arr(data);
+
+    if(!items.length){
+      throw new Error("Aucune sélection retournée.");
+    }
+
+    note.style.display="none";
+
+    target.innerHTML=items.map(x=>
+      playerCard(x,"plus15")
+    ).join("");
+
+  }catch(e){
+    note.textContent=
+      "Aucune sélection +1,5 disponible pour le moment. Vérifie que le serveur possède bien la route /api/pronostics/buteurs15.";
+
+    note.style.display="block";
+    target.innerHTML="";
+  }
 }
+
+async function loadMatches(){
+  const target=$("content-matchs");
+
+  target.innerHTML='<div class="empty">Chargement…</div>';
+
+  try{
+    const r=await fetch("/api/matchs/buts",{
+      cache:"no-store"
+    });
+
+    if(!r.ok){
+      throw new Error("Erreur HTTP "+r.status);
+    }
+
+    const data=await r.json();
+    const items=arr(data);
+
+    if(!items.length){
+      target.innerHTML='<div class="empty">Aucun match disponible.</div>';
+      return;
+    }
+
+    target.innerHTML=items.map(m=>{
+      const home=first(m,[
+        "homeTeam",
+        "homeName",
+        "domicile",
+        "equipeDomicile"
+      ],"Équipe domicile");
+
+      const away=first(m,[
+        "awayTeam",
+        "awayName",
+        "exterieur",
+        "equipeExterieure"
+      ],"Équipe extérieure");
+
+      const title=first(m,[
+        "match",
+        "affiche",
+        "nom"
+      ],home+" - "+away);
+
+      const homeGoals=first(m,[
+        "moyenneButsDomicile",
+        "moyenneDomicile",
+        "butsDomicile",
+        "homeGoals"
+      ],"—");
+
+      const total=first(m,[
+        "totalEstime",
+        "moyenneTotale",
+        "butsEstimes"
+      ],"—");
+
+      const awayGoals=first(m,[
+        "moyenneButsExterieur",
+        "moyenneExterieur",
+        "butsExterieur",
+        "awayGoals"
+      ],"—");
+
+      return `
+        <article class="card">
+          <div class="name">${esc(title)}</div>
+
+          <div class="stats">
+            <div class="stat">
+              <b>${esc(homeGoals)}</b>
+              <small>${esc(home)}</small>
+            </div>
+
+            <div class="stat">
+              <b>${esc(total)}</b>
+              <small>Total estimé</small>
+            </div>
+
+            <div class="stat">
+              <b>${esc(awayGoals)}</b>
+              <small>${esc(away)}</small>
+            </div>
+          </div>
+        </article>
+      `;
+    }).join("");
+
+  }catch(e){
+    target.innerHTML=`
+      <div class="error">
+        Impossible de charger les matchs.
+        <br>
+        <small>${esc(e.message)}</small>
+      </div>
+    `;
+  }
+}
+
 async function refreshAll(){
-  const btn=$("refreshBtn");btn.disabled=true;$("status").textContent="Actualisation des pronostics…";
-  await Promise.all(Object.entries(ENDPOINTS).map(([k,u])=>k==="matchs"?loadMatches():load(k,u)));
-  await loadPlus15();
-  $("status").textContent="Actualisation terminée. Certaines rubriques peuvent être vides si aucun match n’est disponible.";
+  const btn=$("refreshBtn");
+
+  btn.disabled=true;
+  $("status").textContent="Actualisation des pronostics…";
+
+  try{
+    await Promise.all(
+      Object.entries(ENDPOINTS).map(([k,u])=>
+        k==="matchs"
+        ? loadMatches()
+        : load(k,u)
+      )
+    );
+
+    await loadPlus15();
+
+    $("status").textContent=
+      "Actualisation terminée. Les statistiques sont indicatives.";
+  }catch(e){
+    $("status").textContent=
+      "Actualisation terminée avec certaines erreurs.";
+  }
+
   btn.disabled=false;
 }
+
 refreshAll();
 </script>
+
 </body>
 </html>
