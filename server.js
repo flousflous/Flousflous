@@ -137,13 +137,8 @@ function statsJoueur(games, limite) {
     moyennePoints: Number(moyenne(derniers, "points").toFixed(2)),
     moyenneTirs: Number(moyenne(derniers, "shots").toFixed(2)),
 
-    // Pourcentage de matchs avec au moins 2 buts.
     buteur15: frequence(derniers, "goals", 2),
-
-    // Pourcentage de matchs avec au moins 2 points.
     points15: frequence(derniers, "points", 2),
-
-    // Pourcentage de matchs avec au moins 2 passes.
     passeur15: frequence(derniers, "assists", 2),
 
     matchsAvecBut: derniers.filter(
@@ -271,7 +266,10 @@ function transformerMatch(game) {
       "",
 
     homeScore: nombre(home.score),
-    awayScore: nombre(away.score)
+    awayScore: nombre(away.score),
+
+    match:
+      `${home.abbrev || "?"} - ${away.abbrev || "?"}`
   };
 }
 
@@ -469,6 +467,7 @@ async function getJoueursDesMatchs(categorie = "goals") {
       }
 
       const joueur = joueursParId.get(cle);
+
       const valeur = nombre(
         player.value ??
         player.goals ??
@@ -547,8 +546,20 @@ async function getJoueursDesMatchs(categorie = "goals") {
         stats5,
         stats10,
 
+        statistiques5: stats5,
+        statistiques10: stats10,
+
         buts5: stats5.buts,
         buts10: stats10.buts,
+
+        passes5: stats5.passes,
+        passes10: stats10.passes,
+
+        points5: stats5.points,
+        points10: stats10.points,
+
+        tirs5: stats5.tirs,
+        tirs10: stats10.tirs,
 
         moyenneButs5: stats5.moyenneButs,
         moyenneButs10: stats10.moyenneButs,
@@ -564,7 +575,9 @@ async function getJoueursDesMatchs(categorie = "goals") {
 
         buteur15: stats5.buteur15,
         points15: stats5.points15,
-        passeur15: stats5.passeur15
+        passeur15: stats5.passeur15,
+
+        regularite: stats5.regulariteButs
       };
     }
   );
@@ -660,8 +673,38 @@ function probabilitePoisson(moyenneButs, seuil) {
       factorielle;
   }
 
-  return Math.round((1 - cumul) * 100);
+  return Math.max(
+    0,
+    Math.min(100, Math.round((1 - cumul) * 100))
+  );
 }
+
+// =====================================================
+// PRONOSTIC INDIVIDUEL +1,5 BUT
+// =====================================================
+
+app.get("/api/pronostics/buteurs15", async (req, res) => {
+  try {
+    const joueurs = await getJoueursDesMatchs("goals");
+
+    const resultats = joueurs.map(player => ({
+      ...player,
+
+      probabilite15: probabilitePoisson(
+        player.moyenneButs10,
+        2
+      )
+    }));
+
+    resultats.sort(
+      (a, b) => b.probabilite15 - a.probabilite15
+    );
+
+    res.json(resultats.slice(0, 40));
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
 
 // =====================================================
 // CRÉATION DES DUOS ET TRIOS
@@ -674,11 +717,13 @@ function creerCombinaisons(joueurs, taille) {
     if (choix.length === taille) {
       const moyenneButs = choix.reduce(
         (sum, player) =>
-          sum + Math.max(0, player.moyenneButs10),
+          sum + Math.max(0, nombre(player.moyenneButs10)),
         0
       );
 
       resultats.push({
+        nom: choix.map(player => player.nom).join(" + "),
+
         joueurs: choix.map(player => ({
           id: player.id,
           playerId: player.id,
@@ -702,13 +747,12 @@ function creerCombinaisons(joueurs, taille) {
 
         moyenneButs: Number(moyenneButs.toFixed(2)),
 
-        // Probabilité d'au moins 2 buts cumulés.
+        // Au moins 2 buts cumulés pour le groupe.
         probabilite15: probabilitePoisson(
           moyenneButs,
           2
         ),
 
-        // Probabilité d'au moins 3 buts cumulés.
         probabilite25: probabilitePoisson(
           moyenneButs,
           3
@@ -798,7 +842,11 @@ async function getStatsEquipe(equipe) {
   const maintenant = Date.now();
   const cache = cacheEquipes.get(equipe);
 
-  if (cache && maintenant - cache.date < DUREE_CACHE) {
+  if (
+    cache &&
+    maintenant - cache.date < DUREE_CACHE &&
+    cache.data.statistiques10
+  ) {
     return cache.data;
   }
 
@@ -965,6 +1013,8 @@ app.get("/api/matchs/buts", async (req, res) => {
         } catch (error) {
           return {
             ...match,
+            moyenneButsDomicile: null,
+            moyenneButsExterieur: null,
             totalEstime: null
           };
         }
