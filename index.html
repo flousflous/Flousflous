@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -260,7 +259,7 @@ footer{
 <header>
   <h1>🏒 FLOUSFLOUS</h1>
   <div class="subtitle">
-    Assistant de pronostics NHL · Analyse et statistiques · Aucun pari automatique
+    Assistant de pronostics NHL · Analyse et statistiques · Estimations indicatives sans garantie · Aucun pari automatique
   </div>
 </header>
 
@@ -325,7 +324,7 @@ footer{
 </section>
 
 <footer>
-  FlousFlous · Les statistiques sont indicatives et ne garantissent aucun résultat.
+  FlousFlous · Estimations statistiques indicatives (modèle de Poisson, 40 % sur 5 matchs / 60 % sur 10 matchs) ne garantissant aucun résultat.
 </footer>
 
 </div>
@@ -513,7 +512,7 @@ function statsBlock(p,kind){
     values=[
       [first(s5,["buts"],first(p,["buts5","buts"],"—")),"Buts / 5 matchs"],
       [first(s10,["buts"],first(p,["buts10"],"—")),"Buts / 10 matchs"],
-      [first(s10,["moyenneButs"],first(p,["moyenneButs10","moyenneButs"],"—")),"Moyenne buts / match"]
+      [first(p,["moyenneButsEstimee"],first(s10,["moyenneButs"],first(p,["moyenneButs10","moyenneButs"],"—"))),"Moy. buts pondérée"]
     ];
   }
 
@@ -521,7 +520,7 @@ function statsBlock(p,kind){
     values=[
       [first(s5,["points"],first(p,["points5","points"],"—")),"Points / 5 matchs"],
       [first(s10,["points"],first(p,["points10"],"—")),"Points / 10 matchs"],
-      [first(s10,["moyennePoints"],first(p,["moyennePoints10","moyennePoints"],"—")),"Moyenne points / match"]
+      [first(p,["moyennePointsEstimee"],first(s10,["moyennePoints"],first(p,["moyennePoints10","moyennePoints"],"—"))),"Moy. points pondérée"]
     ];
   }
 
@@ -529,15 +528,15 @@ function statsBlock(p,kind){
     values=[
       [first(s5,["passes"],first(p,["passes5","passes"],"—")),"Passes / 5 matchs"],
       [first(s10,["passes"],first(p,["passes10"],"—")),"Passes / 10 matchs"],
-      [first(s10,["moyennePasses"],first(p,["moyennePasses10","moyennePasses"],"—")),"Moyenne passes / match"]
+      [first(p,["moyennePassesEstimee"],first(s10,["moyennePasses"],first(p,["moyennePasses10","moyennePasses"],"—"))),"Moy. passes pondérée"]
     ];
   }
 
   else{
     values=[
       [first(s5,["buts"],first(p,["buts5","buts"],"—")),"Buts / 5 matchs"],
-      [first(s5,["points"],first(p,["points5","points"],"—")),"Points / 5 matchs"],
-      [first(s5,["tirs"],first(p,["tirs5","tirs"],"—")),"Tirs / 5 matchs"]
+      [first(s10,["buts"],first(p,["buts10"],"—")),"Buts / 10 matchs"],
+      [first(p,["moyenneButsEstimee"],first(s5,["tirs"],first(p,["tirs5","tirs"],"—"))),"Moy. buts pondérée"]
     ];
   }
 
@@ -563,6 +562,60 @@ function statsBlock(p,kind){
 }
 
 function playerProbabilities(p,kind){
+  if(kind==="passeurs"){
+    const probPasse1=first(p,["probabilitePasse1"],null);
+    const probPasse2=first(p,["probabilitePasse2"],null);
+
+    if(probPasse1===null && probPasse2===null){
+      return "";
+    }
+
+    return `
+      <div class="probabilities">
+        <div class="prob-box">
+          <b>${esc(afficherProbabilite(probPasse1))}</b>
+          <small>Probabilité estimée : au moins 1 passe décisive</small>
+        </div>
+
+        <div class="prob-box">
+          <b>${esc(afficherProbabilite(probPasse2))}</b>
+          <small>Probabilité estimée : au moins 2 passes décisives</small>
+        </div>
+      </div>
+
+      <div class="prob-note">
+        Estimation indicative (modèle de Poisson, 40 % sur 5 matchs / 60 % sur 10 matchs). Aucune garantie.
+      </div>
+    `;
+  }
+
+  if(kind==="points"){
+    const probPoint1=first(p,["probabilitePoint1"],null);
+    const probPoint2=first(p,["probabilitePoint2"],null);
+
+    if(probPoint1===null && probPoint2===null){
+      return "";
+    }
+
+    return `
+      <div class="probabilities">
+        <div class="prob-box">
+          <b>${esc(afficherProbabilite(probPoint1))}</b>
+          <small>Probabilité estimée : au moins 1 point</small>
+        </div>
+
+        <div class="prob-box">
+          <b>${esc(afficherProbabilite(probPoint2))}</b>
+          <small>Probabilité estimée : au moins 2 points</small>
+        </div>
+      </div>
+
+      <div class="prob-note">
+        Estimation indicative (modèle de Poisson, 40 % sur 5 matchs / 60 % sur 10 matchs). Aucune garantie.
+      </div>
+    `;
+  }
+
   if(!["buteurs","defenseurs","plus15"].includes(kind)){
     return "";
   }
@@ -586,11 +639,11 @@ function playerProbabilities(p,kind){
       <div class="probabilities">
         <div class="prob-box">
           <b>${esc(afficherProbabilite(probBut2))}</b>
-          <small>Probabilité de marquer au moins 2 buts</small>
+          <small>Probabilité estimée : au moins 2 buts</small>
         </div>
       </div>
       <div class="prob-note">
-        Estimation statistique basée sur les derniers matchs.
+        Estimation indicative (modèle de Poisson, 40 % sur 5 matchs / 60 % sur 10 matchs). Aucune garantie.
       </div>
     `;
   }
@@ -599,17 +652,17 @@ function playerProbabilities(p,kind){
     <div class="probabilities">
       <div class="prob-box">
         <b>${esc(afficherProbabilite(probBut1))}</b>
-        <small>Probabilité de marquer au moins 1 but</small>
+        <small>Probabilité estimée : au moins 1 but</small>
       </div>
 
       <div class="prob-box">
         <b>${esc(afficherProbabilite(probBut2))}</b>
-        <small>Probabilité de marquer au moins 2 buts (+1,5)</small>
+        <small>Probabilité estimée : au moins 2 buts (+1,5)</small>
       </div>
     </div>
 
     <div class="prob-note">
-      Estimations statistiques selon les moyennes des 5 et 10 derniers matchs.
+      Estimation indicative (modèle de Poisson, 40 % sur 5 matchs / 60 % sur 10 matchs). Aucune garantie.
     </div>
   `;
 }
@@ -693,13 +746,20 @@ function comboCard(c,kind){
 
   const match=formatMatchValue(rawMatch,c);
 
-  const prob=first(c,[
+  const prob2=first(c,[
+    "probabiliteButs2",
     "probabilite15",
     "probabilite",
     "probability"
   ],"—");
 
+  const prob3=first(c,[
+    "probabiliteButs3",
+    "probabilite25"
+  ],"—");
+
   const avg=first(c,[
+    "moyenneButsCumuleeEstimee",
     "moyenneButs",
     "butsMoyens",
     "totalMoyen",
@@ -723,21 +783,37 @@ function comboCard(c,kind){
         : ""
       }
 
+      <div class="probabilities">
+        <div class="prob-box">
+          <b>${esc(afficherProbabilite(prob2))}</b>
+          <small>Probabilité estimée : au moins 2 buts cumulés</small>
+        </div>
+
+        <div class="prob-box">
+          <b>${esc(afficherProbabilite(prob3))}</b>
+          <small>Probabilité estimée : au moins 3 buts cumulés</small>
+        </div>
+      </div>
+
       <div class="stats">
         <div class="stat">
           <b>${esc(avg)}</b>
-          <small>Moyenne buts cumulée</small>
+          <small>Somme moy. buts</small>
         </div>
 
         <div class="stat">
-          <b>${esc(afficherProbabilite(prob))}</b>
-          <small>Probabilité 2 buts ou plus</small>
+          <b>${esc(afficherProbabilite(prob2))}</b>
+          <small>2 buts ou +</small>
         </div>
 
         <div class="stat">
           <b>${Array.isArray(players) && players.length ? players.length : "—"}</b>
           <small>Joueurs</small>
         </div>
+      </div>
+
+      <div class="prob-note">
+        Estimation indicative (modèle de Poisson sur somme des moyennes pondérées 40 % / 60 %). Aucune garantie.
       </div>
     </article>
   `;
@@ -936,7 +1012,7 @@ async function refreshAll(){
     await loadPlus15();
 
     $("status").textContent=
-      "Actualisation terminée. Les statistiques sont indicatives.";
+      "Actualisation terminée. Les estimations sont indicatives et ne garantissent aucun résultat.";
   }catch(e){
     $("status").textContent=
       "Actualisation terminée avec certaines erreurs.";
