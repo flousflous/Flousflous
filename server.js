@@ -207,7 +207,7 @@ function nomJoueur(player) {
     player.skaterFullName ||
     player.playerName ||
     player.fullName ||
-    "";
+    valeurNom(player.name);
 
   if (nomComplet) return String(nomComplet).trim();
 
@@ -222,6 +222,7 @@ function abbrevEquipe(player) {
     player.teamAbbrev ||
     player.teamAbbreviation ||
     player.teamAbbrevs ||
+    player.team?.abbrev ||
     "";
 
   if (Array.isArray(value)) {
@@ -580,27 +581,71 @@ async function getSkaterSummary(categorie = "goals") {
   const cached = getCached(cacheKey);
   if (cached) return cached;
 
-  // Correction de la requête NHL Stats API :
-  // isAggregate=false au lieu de true.
-  const params = new URLSearchParams({
-    isAggregate: "false",
-    isGame: "false",
-    cayenneExp: `seasonId=${SAISON} and gameTypeId=${TYPE_MATCH}`,
-    sort: categorie,
-    dir: "desc",
-    limit: "600"
-  });
+  // API NHL WEB MODERNE
+  // Remplacement de l'ancienne API Stats REST qui renvoyait
+  // Unsupported request (SEASON).
 
   const url =
-    `https://api.nhle.com/stats/rest/en/skater/summary?${params.toString()}`;
+    `https://api-web.nhle.com/v1/skater-stats-leaders/${SAISON}/${TYPE_MATCH}` +
+    `?categories=${encodeURIComponent(categorie)}&limit=-1`;
 
   const data = await nhlFetch(url);
 
-  if (!Array.isArray(data.data)) {
-    throw new Error(`Réponse NHL invalide pour les statistiques joueurs (${categorie}).`);
+  let lignes = [];
+
+  if (Array.isArray(data)) {
+    lignes = data;
+  } else if (Array.isArray(data[categorie])) {
+    lignes = data[categorie];
+  } else if (Array.isArray(data.data)) {
+    lignes = data.data;
+  } else if (Array.isArray(data.skaterStats)) {
+    lignes = data.skaterStats;
   }
 
-  return setCached(cacheKey, data.data);
+  if (!lignes.length) {
+    throw new Error(
+      `Aucun joueur reçu de l'API NHL pour la catégorie ${categorie}. Réponse : ${JSON.stringify(data).slice(0, 500)}`
+    );
+  }
+
+  const joueurs = lignes.map(player => {
+    const id = player.playerId || player.id;
+
+    const nom =
+      player.skaterFullName ||
+      player.playerName ||
+      player.fullName ||
+      valeurNom(player.name) ||
+      [
+        valeurNom(player.firstName),
+        valeurNom(player.lastName)
+      ].filter(Boolean).join(" ");
+
+    return {
+      ...player,
+      playerId: id,
+      skaterFullName: nom,
+      teamAbbrev:
+        player.teamAbbrev ||
+        player.teamAbbreviation ||
+        player.team?.abbrev ||
+        "",
+      goals: nombre(player.goals),
+      assists: nombre(player.assists),
+      points: nombre(player.points),
+      shots: nombre(player.shots),
+      gamesPlayed: nombre(player.gamesPlayed)
+    };
+  }).filter(player => player.playerId && player.skaterFullName);
+
+  if (!joueurs.length) {
+    throw new Error(
+      `L'API NHL n'a retourné aucun joueur exploitable pour ${categorie}.`
+    );
+  }
+
+  return setCached(cacheKey, joueurs);
 }
 
 async function getJoueursDesMatchs(categorie = "goals") {
@@ -820,6 +865,7 @@ app.get("/api/pronostics/buteurs", async (req, res) => {
 
     res.json(joueurs);
   } catch (error) {
+    console.error("Erreur pronostics buteurs :", error);
     res.status(500).json({ error: error.message });
   }
 });
