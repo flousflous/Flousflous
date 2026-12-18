@@ -1,3 +1,4 @@
+
 const express = require("express");
 const path = require("path");
 const fs = require("fs");
@@ -7,9 +8,9 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const SAISON = process.env.SAISON || "20262027";
 const TYPE_MATCH = Number(process.env.TYPE_MATCH || 2);
-const POIDS_5 = 0.4;
-const POIDS_10 = 0.6;
-const VERSION = "3.8.0-neon-persistence";
+const POIDS_5 = 0.60;
+const POIDS_PRECEDENTS = 0.40;
+const VERSION = "3.9.0-moteur-forme-corrige";
 
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const DB_FILE = path.join(DATA_DIR, "flousflous_tracking.json");
@@ -27,20 +28,16 @@ const pool = process.env.DATABASE_URL
   : null;
 
 if (pool) {
-  pool.on("error", e => {
-    console.error("Erreur connexion Neon :", e.message);
-  });
+  pool.on("error", e => console.error("Erreur connexion Neon :", e.message));
 }
 
 const MARCHES = [
   "buteur1", "buteur2", "point1", "point2",
-  "passe1", "passe2", "duo", "trio", "quatuor",
-  "totalMatch"
+  "passe1", "passe2", "duo", "trio", "quatuor", "totalMatch"
 ];
 
 const MARCHES_INDIVIDUELS = [
-  "buteur1", "buteur2", "point1",
-  "point2", "passe1", "passe2"
+  "buteur1", "buteur2", "point1", "point2", "passe1", "passe2"
 ];
 
 const SEUILS_SUIVI = {
@@ -62,10 +59,7 @@ const DEFAULT_DB = {
     totalGagnes: 0,
     tauxReussiteGlobal: null,
     parMarche: Object.fromEntries(
-      MARCHES.map(k => [
-        k,
-        { valides: 0, gagnes: 0, biais: 1 }
-      ])
+      MARCHES.map(k => [k, { valides: 0, gagnes: 0, biais: 1 }])
     ),
     derniereMiseAJour: null
   }
@@ -76,26 +70,16 @@ const cloneDefault = () => JSON.parse(JSON.stringify(DEFAULT_DB));
 function normaliserDB(raw) {
   const base = cloneDefault();
   raw = raw && typeof raw === "object" ? raw : {};
-
   const parMarche = { ...base.evaluation.parMarche };
 
-  for (const [key, value] of Object.entries(
-    raw.evaluation?.parMarche || {}
-  )) {
-    if (parMarche[key]) {
-      parMarche[key] = {
-        ...parMarche[key],
-        ...(value || {})
-      };
-    }
+  for (const [key, value] of Object.entries(raw.evaluation?.parMarche || {})) {
+    if (parMarche[key]) parMarche[key] = { ...parMarche[key], ...(value || {}) };
   }
 
   return {
     ...base,
     ...raw,
-    pronostics: Array.isArray(raw.pronostics)
-      ? raw.pronostics
-      : [],
+    pronostics: Array.isArray(raw.pronostics) ? raw.pronostics : [],
     evaluation: {
       ...base.evaluation,
       ...(raw.evaluation || {}),
@@ -111,18 +95,9 @@ function ensureDataDir() {
 function lireAncienneBaseLocale() {
   try {
     ensureDataDir();
-
     if (!fs.existsSync(DB_FILE)) return null;
-
     const raw = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
-
-    if (
-      !raw ||
-      !Array.isArray(raw.pronostics)
-    ) {
-      return null;
-    }
-
+    if (!raw || !Array.isArray(raw.pronostics)) return null;
     return normaliserDB(raw);
   } catch (e) {
     console.error("Lecture ancienne base locale :", e.message);
@@ -132,9 +107,7 @@ function lireAncienneBaseLocale() {
 
 async function loadDB() {
   if (!pool) {
-    throw new Error(
-      "DATABASE_URL absent. Configure la connexion Neon dans Render."
-    );
+    throw new Error("DATABASE_URL absent. Configure Neon dans Render.");
   }
 
   const result = await pool.query(
@@ -142,28 +115,18 @@ async function loadDB() {
   );
 
   if (!result.rows.length) {
-    throw new Error(
-      "Ligne id=1 absente de flousflous_tracking dans Neon."
-    );
+    throw new Error("Ligne id=1 absente de flousflous_tracking dans Neon.");
   }
 
   const neonData = result.rows[0].data || {};
-
   const neonVide =
-    !Array.isArray(neonData.pronostics) &&
-    !neonData.evaluation;
+    !Array.isArray(neonData.pronostics) && !neonData.evaluation;
 
   if (neonVide) {
     const ancienneBase = lireAncienneBaseLocale();
 
-    if (
-      ancienneBase &&
-      ancienneBase.pronostics.length > 0
-    ) {
-      console.log(
-        `Import de ${ancienneBase.pronostics.length} anciens pronostics locaux vers Neon.`
-      );
-
+    if (ancienneBase && ancienneBase.pronostics.length > 0) {
+      console.log(`Import de ${ancienneBase.pronostics.length} pronostics locaux vers Neon.`);
       await saveDB(ancienneBase);
       return ancienneBase;
     }
@@ -174,11 +137,7 @@ async function loadDB() {
   }
 
   const base = normaliserDB(neonData);
-
-  console.log(
-    `Neon chargé : ${base.pronostics.length} pronostics.`
-  );
-
+  console.log(`Neon chargé : ${base.pronostics.length} pronostics.`);
   return base;
 }
 
@@ -190,27 +149,17 @@ async function saveDB(data) {
 
   try {
     await pool.query(
-      `INSERT INTO public.flousflous_tracking
-        (id, data, updated_at)
+      `INSERT INTO public.flousflous_tracking (id, data, updated_at)
        VALUES (1, $1::jsonb, NOW())
        ON CONFLICT (id)
-       DO UPDATE SET
-         data = EXCLUDED.data,
-         updated_at = NOW()`,
+       DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`,
       [JSON.stringify(data)]
     );
 
-    // Copie locale de secours : Neon reste la base principale.
     try {
       ensureDataDir();
       const tmp = `${DB_FILE}.tmp`;
-
-      fs.writeFileSync(
-        tmp,
-        JSON.stringify(data, null, 2),
-        "utf8"
-      );
-
+      fs.writeFileSync(tmp, JSON.stringify(data, null, 2), "utf8");
       fs.renameSync(tmp, DB_FILE);
     } catch (e) {
       console.warn("Copie locale indisponible :", e.message);
@@ -264,10 +213,7 @@ function getCached(key) {
 }
 
 function setCached(key, value, ttl = CACHE_TTL_MS) {
-  cache.set(key, {
-    value,
-    expiresAt: Date.now() + ttl
-  });
+  cache.set(key, { value, expiresAt: Date.now() + ttl });
   return value;
 }
 
@@ -278,7 +224,6 @@ async function runWithConcurrency(items, limit, worker) {
   async function next() {
     while (index < items.length) {
       const i = index++;
-
       try {
         results[i] = await worker(items[i], i);
       } catch (e) {
@@ -289,10 +234,7 @@ async function runWithConcurrency(items, limit, worker) {
   }
 
   await Promise.all(
-    Array.from(
-      { length: Math.min(limit, items.length) },
-      next
-    )
+    Array.from({ length: Math.min(limit, items.length) }, next)
   );
 
   return results;
@@ -305,7 +247,7 @@ async function nhlFetch(url, timeoutMs = 15000) {
   try {
     const response = await fetch(url, {
       headers: {
-        "User-Agent": "FlousFlous/3.8.0",
+        "User-Agent": "FlousFlous/3.9.0",
         Accept: "application/json"
       },
       signal: controller.signal
@@ -346,18 +288,10 @@ function valeurNom(v) {
 }
 
 function nomJoueur(p) {
-  const n =
-    p?.skaterFullName ||
-    p?.playerName ||
-    p?.fullName ||
-    valeurNom(p?.name);
-
+  const n = p?.skaterFullName || p?.playerName || p?.fullName || valeurNom(p?.name);
   return n
     ? String(n).trim()
-    : [
-        valeurNom(p?.firstName),
-        valeurNom(p?.lastName)
-      ].filter(Boolean).join(" ").trim();
+    : [valeurNom(p?.firstName), valeurNom(p?.lastName)].filter(Boolean).join(" ").trim();
 }
 
 function normaliserNom(v) {
@@ -369,22 +303,15 @@ function normaliserNom(v) {
 }
 
 function abbrevEquipe(p) {
-  const v =
-    p?.teamAbbrev ||
-    p?.teamAbbreviation ||
-    p?.teamAbbrevs ||
-    p?.team?.abbrev ||
-    "";
+  const v = p?.teamAbbrev || p?.teamAbbreviation ||
+    p?.teamAbbrevs || p?.team?.abbrev || "";
 
   if (Array.isArray(v)) {
     return String(v[v.length - 1] || "").trim().toUpperCase();
   }
 
-  return String(v)
-    .split(",")
-    .map(x => x.trim().toUpperCase())
-    .filter(Boolean)
-    .pop() || "";
+  return String(v).split(",").map(x => x.trim().toUpperCase())
+    .filter(Boolean).pop() || "";
 }
 
 function photoJoueur(id, team) {
@@ -419,15 +346,22 @@ function frequence(games, field, threshold) {
     : 0;
 }
 
-function moyennePonderee(s5, s10, field) {
-  const a = nombre(s5?.[field]);
-  const b = nombre(s10?.[field]);
-  const has5 = Number(s5?.matchs) > 0;
-  const has10 = Number(s10?.matchs) > 0;
+/*
+ * CORRECTION IMPORTANTE :
+ * Les 5 derniers matchs et les 5 précédents sont deux périodes distinctes.
+ * On ne pondère plus les 5 derniers avec les 10 derniers qui les contiennent.
+ */
+function moyennePonderee(s5, precedents5, field) {
+  const recent = nombre(s5?.[field]);
+  const previous = nombre(precedents5?.[field]);
+  const hasRecent = Number(s5?.matchs) > 0;
+  const hasPrevious = Number(precedents5?.matchs) > 0;
 
-  if (has5 && has10) return a * POIDS_5 + b * POIDS_10;
-  if (has5) return a;
-  if (has10) return b;
+  if (hasRecent && hasPrevious) {
+    return recent * POIDS_5 + previous * POIDS_PRECEDENTS;
+  }
+  if (hasRecent) return recent;
+  if (hasPrevious) return previous;
   return 0;
 }
 
@@ -441,23 +375,45 @@ function probabilitePoisson(lambda, threshold) {
   if (!Number.isFinite(lambda) || lambda <= 0) return 0;
 
   let cumulative = 0;
-
   for (let i = 0; i < threshold; i++) {
-    cumulative +=
-      Math.exp(-lambda) * Math.pow(lambda, i) / factorielle(i);
+    cumulative += Math.exp(-lambda) * Math.pow(lambda, i) / factorielle(i);
   }
 
   return clamp(Math.round((1 - cumulative) * 100), 0, 100);
 }
 
-function probabiliteEstimee(lambda, threshold, market) {
-  const raw = db.evaluation?.parMarche?.[market]?.biais;
-  const bias =
-    Number.isFinite(Number(raw)) && Number(raw) > 0
-      ? Number(raw)
-      : 1;
+/*
+ * Le modèle combine :
+ * - 65 % : modèle de Poisson basé sur la moyenne pondérée.
+ * - 35 % : fréquence réelle observée dans les périodes récentes.
+ * Le biais appris par marché dans Neon est ensuite appliqué.
+ */
+function probabiliteEstimee(lambda, threshold, market, recent = null, previous = null, field = "goals") {
+  const rawBias = db.evaluation?.parMarche?.[market]?.biais;
+  const bias = Number.isFinite(Number(rawBias)) && Number(rawBias) > 0
+    ? Number(rawBias)
+    : 1;
 
-  return probabilitePoisson(Math.max(0, lambda * bias), threshold);
+  const adjustedLambda = Math.max(0, lambda * bias);
+  const poisson = probabilitePoisson(adjustedLambda, threshold);
+
+  let empirical = null;
+  const hasRecent = Number(recent?.matchs) > 0;
+  const hasPrevious = Number(previous?.matchs) > 0;
+
+  if (hasRecent && hasPrevious) {
+    empirical =
+      nombre(recent[`${field}Frequence${threshold}`]) * POIDS_5 +
+      nombre(previous[`${field}Frequence${threshold}`]) * POIDS_PRECEDENTS;
+  } else if (hasRecent) {
+    empirical = nombre(recent[`${field}Frequence${threshold}`]);
+  } else if (hasPrevious) {
+    empirical = nombre(previous[`${field}Frequence${threshold}`]);
+  }
+
+  if (empirical === null) return poisson;
+
+  return clamp(Math.round(poisson * 0.65 + empirical * 0.35), 0, 100);
 }
 
 async function enregistrerAutomatiquement({
@@ -475,21 +431,13 @@ async function enregistrerAutomatiquement({
   if (marche === "totalMatch") return false;
 
   const probability = Number(probabilite);
-
-  if (
-    !Number.isFinite(probability) ||
-    probability <= 0 ||
-    probability > 100
-  ) return false;
+  if (!Number.isFinite(probability) || probability <= 0 || probability > 100) return false;
 
   const safePlayerIds = Array.isArray(playerIds) ? playerIds : [];
-
   const ids = [
     ...new Set(
-      (safePlayerIds.length
-        ? safePlayerIds
-        : (playerId ? [playerId] : [])
-      ).map(String)
+      (safePlayerIds.length ? safePlayerIds : (playerId ? [playerId] : []))
+        .map(String)
     )
   ].sort();
 
@@ -498,22 +446,12 @@ async function enregistrerAutomatiquement({
   }
 
   const tailles = { duo: 2, trio: 3, quatuor: 4 };
+  if (tailles[marche] && (
+    ids.length !== tailles[marche] || !ids.every(id => /^\d+$/.test(id))
+  )) return false;
 
-  if (tailles[marche]) {
-    if (
-      ids.length !== tailles[marche] ||
-      !ids.every(id => /^\d+$/.test(id))
-    ) return false;
-  }
-
-  const seuilNormalise = clamp(
-    Math.floor(nombre(seuil) || 1),
-    1,
-    50
-  );
-
-  const key =
-    `${gameId}|${marche}|${ids.join(",")}|${seuilNormalise}`;
+  const seuilNormalise = clamp(Math.floor(nombre(seuil) || 1), 1, 50);
+  const key = `${gameId}|${marche}|${ids.join(",")}|${seuilNormalise}`;
 
   if (db.pronostics.some(p => p.cleUnique === key)) return false;
 
@@ -550,10 +488,7 @@ async function enregistrerAutomatiquement({
 
 async function getPlayerProfile(id) {
   const playerId = String(id || "").trim();
-
-  if (!/^\d+$/.test(playerId)) {
-    throw new Error("Identifiant NHL invalide.");
-  }
+  if (!/^\d+$/.test(playerId)) throw new Error("Identifiant NHL invalide.");
 
   const key = `identity_${playerId}`;
   const cached = getCached(key);
@@ -572,13 +507,9 @@ async function getPlayerProfile(id) {
 
 async function verifierIdentiteJoueur(player) {
   const id = String(player?.playerId || player?.id || "").trim();
-
-  if (!/^\d+$/.test(id)) {
-    throw new Error(`ID NHL invalide pour ${player?.nom || "joueur"}`);
-  }
+  if (!/^\d+$/.test(id)) throw new Error(`ID NHL invalide pour ${player?.nom || "joueur"}`);
 
   const profile = await getPlayerProfile(id);
-
   const officialName = [
     valeurNom(profile.firstName),
     valeurNom(profile.lastName)
@@ -588,9 +519,7 @@ async function verifierIdentiteJoueur(player) {
   const listedTeam = String(player?.equipe || "").toUpperCase();
 
   if (officialTeam && listedTeam && officialTeam !== listedTeam) {
-    console.warn(
-      `Équipe différente pour ${officialName} (${id}): ${listedTeam} vs ${officialTeam}`
-    );
+    console.warn(`Équipe différente pour ${officialName} (${id}): ${listedTeam} vs ${officialTeam}`);
   }
 
   return {
@@ -603,7 +532,6 @@ async function verifierIdentiteJoueur(player) {
 
 function normaliserGameLog(game) {
   if (!game || typeof game !== "object") return null;
-
   const date = game.gameDate || game.date || "";
   if (!date) return null;
 
@@ -633,9 +561,7 @@ async function getPlayerGames(playerId) {
     `https://api-web.nhle.com/v1/player/${encodeURIComponent(id)}/game-log/${SAISON}/${TYPE_MATCH}`
   );
 
-  if (!Array.isArray(data.gameLog)) {
-    throw new Error(`Historique NHL absent pour ${id}`);
-  }
+  if (!Array.isArray(data.gameLog)) throw new Error(`Historique NHL absent pour ${id}`);
 
   const unique = new Map();
 
@@ -657,15 +583,16 @@ async function getPlayerGames(playerId) {
     (a, b) => b.gameDate.localeCompare(a.gameDate)
   );
 
-  if (!games.length) {
-    throw new Error(`Aucun historique pour ${id} en ${SAISON}`);
-  }
-
+  if (!games.length) throw new Error(`Aucun historique pour ${id} en ${SAISON}`);
   return setCached(key, games, 10 * 60 * 1000);
 }
 
-function statsJoueur(games, limit) {
-  const last = games.slice(0, limit);
+/*
+ * offset 0 = matchs les plus récents.
+ * offset 5 = les cinq matchs qui précèdent les cinq derniers.
+ */
+function statsJoueur(games, limit, offset = 0) {
+  const last = games.slice(offset, offset + limit);
   const goals = last.reduce((s, g) => s + nombre(g.goals), 0);
   const assists = last.reduce((s, g) => s + nombre(g.assists), 0);
   const points = last.reduce((s, g) => s + nombre(g.points), 0);
@@ -688,31 +615,32 @@ function statsJoueur(games, limit) {
     regulariteButs: frequence(last, "goals", 1),
     regularitePoints: frequence(last, "points", 1),
     regularitePasses: frequence(last, "assists", 1),
-    regularite: frequence(last, "goals", 1)
+    regularite: frequence(last, "goals", 1),
+    goalsFrequence1: frequence(last, "goals", 1),
+    goalsFrequence2: frequence(last, "goals", 2),
+    assistsFrequence1: frequence(last, "assists", 1),
+    assistsFrequence2: frequence(last, "assists", 2),
+    pointsFrequence1: frequence(last, "points", 1),
+    pointsFrequence2: frequence(last, "points", 2)
   };
 }
 
 async function getPlayerAnalysis(playerId) {
   const id = String(playerId || "").trim();
   const profile = await getPlayerProfile(id);
-
-  const officialName = [
-    valeurNom(profile.firstName),
-    valeurNom(profile.lastName)
-  ].filter(Boolean).join(" ").trim();
-
   const identity = await verifierIdentiteJoueur({
     playerId: id,
-    nom: officialName
+    nom: [valeurNom(profile.firstName), valeurNom(profile.lastName)].filter(Boolean).join(" ")
   });
 
   const games = await getPlayerGames(id);
-  const s5 = statsJoueur(games, 5);
-  const s10 = statsJoueur(games, 10);
+  const s5 = statsJoueur(games, 5, 0);
+  const precedents5 = statsJoueur(games, 5, 5);
+  const s10 = statsJoueur(games, 10, 0);
 
-  const goals = round2(moyennePonderee(s5, s10, "moyenneButs"));
-  const points = round2(moyennePonderee(s5, s10, "moyennePoints"));
-  const assists = round2(moyennePonderee(s5, s10, "moyennePasses"));
+  const goals = round2(moyennePonderee(s5, precedents5, "moyenneButs"));
+  const points = round2(moyennePonderee(s5, precedents5, "moyennePoints"));
+  const assists = round2(moyennePonderee(s5, precedents5, "moyennePasses"));
 
   return {
     playerId: id,
@@ -720,6 +648,7 @@ async function getPlayerAnalysis(playerId) {
     equipe: profile.currentTeamAbbrev || null,
     statistiques5: s5,
     statistiques10: s10,
+    statistiques5Precedents: precedents5,
     moyenneButs5: s5.moyenneButs,
     moyenneButs10: s10.moyenneButs,
     moyenneButsPonderee: goals,
@@ -729,12 +658,12 @@ async function getPlayerAnalysis(playerId) {
     moyennePassesPonderee: assists,
     moyennePassesEstimee: assists,
     facteurCollectif: 1,
-    probabiliteBut1: probabiliteEstimee(goals, 1, "buteur1"),
-    probabiliteBut2: probabiliteEstimee(goals, 2, "buteur2"),
-    probabilitePoint1: probabiliteEstimee(points, 1, "point1"),
-    probabilitePoint2: probabiliteEstimee(points, 2, "point2"),
-    probabilitePasse1: probabiliteEstimee(assists, 1, "passe1"),
-    probabilitePasse2: probabiliteEstimee(assists, 2, "passe2"),
+    probabiliteBut1: probabiliteEstimee(goals, 1, "buteur1", s5, precedents5, "goals"),
+    probabiliteBut2: probabiliteEstimee(goals, 2, "buteur2", s5, precedents5, "goals"),
+    probabilitePoint1: probabiliteEstimee(points, 1, "point1", s5, precedents5, "points"),
+    probabilitePoint2: probabiliteEstimee(points, 2, "point2", s5, precedents5, "points"),
+    probabilitePasse1: probabiliteEstimee(assists, 1, "passe1", s5, precedents5, "assists"),
+    probabilitePasse2: probabiliteEstimee(assists, 2, "passe2", s5, precedents5, "assists"),
     echantillonSuffisant5: s5.matchs >= 5,
     echantillonSuffisant10: s10.matchs >= 10,
     typeEstimation: "estimation_statistique_indicative",
@@ -792,9 +721,7 @@ async function getMatchsActifs() {
   for (const day of schedule.gameWeek || []) {
     for (const g of day.games || []) {
       const m = transformerMatch(g);
-      if (m.gameId && !map.has(String(m.gameId))) {
-        map.set(String(m.gameId), m);
-      }
+      if (m.gameId && !map.has(String(m.gameId))) map.set(String(m.gameId), m);
     }
   }
 
@@ -862,17 +789,19 @@ async function getStatsEquipe(team) {
   }
 
   const s5 = calculate(games.slice(0, 5));
+  const precedents5 = calculate(games.slice(5, 10));
   const s10 = calculate(games.slice(0, 10));
 
   return setCached(key, {
     equipe: code,
     statistiques5: s5,
     statistiques10: s10,
+    statistiques5Precedents: precedents5,
     moyenneButsPourPonderee: round2(
-      moyennePonderee(s5, s10, "moyenneButsPour")
+      moyennePonderee(s5, precedents5, "moyenneButsPour")
     ),
     moyenneButsContrePonderee: round2(
-      moyennePonderee(s5, s10, "moyenneButsContre")
+      moyennePonderee(s5, precedents5, "moyenneButsContre")
     )
   }, 15 * 60 * 1000);
 }
@@ -1030,8 +959,9 @@ async function getJoueursDesMatchs(category = "goals") {
   const analyses = await runWithConcurrency(unique, 10, async player => {
     try {
       const games = await getPlayerGames(player.id);
-      const s5 = statsJoueur(games, 5);
-      const s10 = statsJoueur(games, 10);
+      const s5 = statsJoueur(games, 5, 0);
+      const precedents5 = statsJoueur(games, 5, 5);
+      const s10 = statsJoueur(games, 10, 0);
 
       if (!s5.matchs || !s10.matchs) return null;
 
@@ -1045,9 +975,9 @@ async function getJoueursDesMatchs(category = "goals") {
         1.05
       );
 
-      const gw = moyennePonderee(s5, s10, "moyenneButs");
-      const pw = moyennePonderee(s5, s10, "moyennePoints");
-      const aw = moyennePonderee(s5, s10, "moyennePasses");
+      const gw = moyennePonderee(s5, precedents5, "moyenneButs");
+      const pw = moyennePonderee(s5, precedents5, "moyennePoints");
+      const aw = moyennePonderee(s5, precedents5, "moyennePasses");
 
       const goals = round2(gw * factor);
       const points = round2(pw * factor);
@@ -1059,6 +989,7 @@ async function getJoueursDesMatchs(category = "goals") {
         stats10: s10,
         statistiques5: s5,
         statistiques10: s10,
+        statistiques5Precedents: precedents5,
         matchsHistorique: games.length,
         echantillonSuffisant5: s5.matchs >= 5,
         echantillonSuffisant10: s10.matchs >= 10,
@@ -1084,16 +1015,16 @@ async function getJoueursDesMatchs(category = "goals") {
         passes10: s10.passes,
         points5: s5.points,
         points10: s10.points,
-        probabiliteBut1: probabiliteEstimee(goals, 1, "buteur1"),
-        probabiliteBut2: probabiliteEstimee(goals, 2, "buteur2"),
-        probabilitePoint1: probabiliteEstimee(points, 1, "point1"),
-        probabilitePoint2: probabiliteEstimee(points, 2, "point2"),
-        probabilitePasse1: probabiliteEstimee(assists, 1, "passe1"),
-        probabilitePasse2: probabiliteEstimee(assists, 2, "passe2"),
+        probabiliteBut1: probabiliteEstimee(goals, 1, "buteur1", s5, precedents5, "goals"),
+        probabiliteBut2: probabiliteEstimee(goals, 2, "buteur2", s5, precedents5, "goals"),
+        probabilitePoint1: probabiliteEstimee(points, 1, "point1", s5, precedents5, "points"),
+        probabilitePoint2: probabiliteEstimee(points, 2, "point2", s5, precedents5, "points"),
+        probabilitePasse1: probabiliteEstimee(assists, 1, "passe1", s5, precedents5, "assists"),
+        probabilitePasse2: probabiliteEstimee(assists, 2, "passe2", s5, precedents5, "assists"),
         buteur15: s5.buteur15,
         points15: s5.points15,
         passeur15: s5.passeur15,
-        probabilite15: probabiliteEstimee(goals, 2, "buteur2"),
+        probabilite15: probabiliteEstimee(goals, 2, "buteur2", s5, precedents5, "goals"),
         typeEstimation: "estimation_statistique_indicative",
         controleIdentite: {
           valide: true,
@@ -1120,8 +1051,8 @@ async function enregistrerListeJoueurs(players, market, probabilityField, thresh
 
   for (const p of players) {
     if (!p.match?.gameId) continue;
-
     const probability = Number(p[probabilityField]);
+
     if (!Number.isFinite(probability) || probability < config.min || probability > 100) {
       continue;
     }
@@ -1151,9 +1082,7 @@ async function enregistrerListeJoueurs(players, market, probabilityField, thresh
         probabilite: item.probability,
         match: p.match,
         persist: false
-      })) {
-        added++;
-      }
+      })) added++;
     }
   }
 
@@ -1517,7 +1446,6 @@ app.get("/api/seuils", (req, res) => {
 
 app.post("/api/suivi/enregistrer", async (req, res) => {
   const body = req.body || {};
-
   const {
     gameId,
     playerId = null,
@@ -1561,7 +1489,6 @@ app.post("/api/suivi/enregistrer", async (req, res) => {
   }
 
   const probability = Number(prob);
-
   if (!Number.isFinite(probability) || probability <= 0 || probability > 100) {
     return res.status(400).json({
       error: "Probabilité invalide : une valeur comprise entre 1 et 100 est obligatoire."
@@ -1620,11 +1547,7 @@ function recalculerEvaluation() {
     const list = valid.filter(p => p.marche === market);
 
     if (!db.evaluation.parMarche[market]) {
-      db.evaluation.parMarche[market] = {
-        valides: 0,
-        gagnes: 0,
-        biais: 1
-      };
+      db.evaluation.parMarche[market] = { valides: 0, gagnes: 0, biais: 1 };
     }
 
     const stat = db.evaluation.parMarche[market];
@@ -1697,7 +1620,6 @@ function calculerResultatPronostic(prediction, joueurs) {
       : [];
 
     const tailles = { duo: 2, trio: 3, quatuor: 4 };
-
     if (ids.length !== tailles[prediction.marche]) return null;
     if (!ids.every(id => joueurs.has(id))) return null;
 
@@ -1708,7 +1630,6 @@ function calculerResultatPronostic(prediction, joueurs) {
   if (!id || !joueurs.has(id)) return null;
 
   const player = joueurs.get(id);
-
   if (prediction.marche.startsWith("buteur")) return player.goals;
   if (prediction.marche.startsWith("passe")) return player.assists;
   if (prediction.marche.startsWith("point")) return player.points;
@@ -1742,11 +1663,7 @@ async function validerPronostics() {
         message: "Aucun pronostic en attente."
       };
 
-      derniereValidation = {
-        ...empty,
-        date: new Date().toISOString()
-      };
-
+      derniereValidation = { ...empty, date: new Date().toISOString() };
       return empty;
     }
 
@@ -1888,7 +1805,13 @@ app.get("/api/diagnostic", (req, res) => {
     typeMatch: TYPE_MATCH,
     poidsStatistiques: {
       derniers5Matchs: POIDS_5,
-      derniers10Matchs: POIDS_10
+      cinqMatchsPrecedents: POIDS_PRECEDENTS,
+      chevauchementPeriodes: false
+    },
+    modeleProbabilite: {
+      poisson: 65,
+      frequenceReelle: 35,
+      apprentissageNeon: true
     },
     seuilsSuivi: SEUILS_SUIVI,
     cacheEntrees: cache.size,
@@ -1963,10 +1886,7 @@ async function demarrerServeur() {
       );
 
       console.log("Stockage principal : Neon PostgreSQL.");
-      console.log(
-        `Pronostics chargés : ${db.pronostics.length}`
-      );
-
+      console.log(`Pronostics chargés : ${db.pronostics.length}`);
       console.log(
         `Validation automatique activée : toutes les ${INTERVALLE_VALIDATION / 60000} minutes.`
       );
