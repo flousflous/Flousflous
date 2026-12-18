@@ -9,7 +9,7 @@ const SAISON = process.env.SAISON || "20262027";
 const TYPE_MATCH = Number(process.env.TYPE_MATCH || 2);
 const POIDS_5 = 0.4;
 const POIDS_10 = 0.6;
-const VERSION = "3.6-validation-automatique";
+const VERSION = "3.7-conservation-apprentissage";
 
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const DB_FILE = path.join(DATA_DIR, "flousflous_tracking.json");
@@ -130,66 +130,8 @@ function saveDB(data) {
 
 const db = loadDB();
 
-function nettoyerAncienSuivi() {
-  const avant = db.pronostics.length;
-  const meilleurs = new Map();
-
-  const conserves = db.pronostics.filter(p => {
-    if (p.statut !== "EN_ATTENTE") return true;
-
-    const probability = Number(p.probabiliteEstimee);
-    const config = SEUILS_SUIVI[p.marche];
-
-    if (!config || p.marche === "totalMatch") return false;
-
-    if (
-      !Number.isFinite(probability) ||
-      probability < config.min ||
-      probability > 100
-    ) {
-      return false;
-    }
-
-    const key = `${p.gameId}|${p.marche}`;
-
-    if (!meilleurs.has(key)) meilleurs.set(key, []);
-
-    meilleurs.get(key).push(p);
-    return true;
-  });
-
-  const idsAConserver = new Set();
-
-  for (const list of meilleurs.values()) {
-    list.sort((a, b) =>
-      Number(b.probabiliteEstimee) -
-      Number(a.probabiliteEstimee)
-    );
-
-    const market = list[0]?.marche;
-    const max = SEUILS_SUIVI[market]?.maxParMatch || 3;
-
-    for (const p of list.slice(0, max)) {
-      idsAConserver.add(p.id);
-    }
-  }
-
-  db.pronostics = conserves.filter(p => {
-    if (p.statut !== "EN_ATTENTE") return true;
-    return idsAConserver.has(p.id);
-  });
-
-  const supprimes = avant - db.pronostics.length;
-
-  if (supprimes > 0) {
-    console.log(
-      `Nettoyage : ${supprimes} anciens pronostics faibles ou en surnombre supprimés.`
-    );
-    saveDB(db);
-  }
-}
-
-nettoyerAncienSuivi();
+// IMPORTANT : aucune suppression automatique de pronostics.
+// On conserve tous les pronostics en attente et tous les résultats validés.
 
 app.use(express.json({ limit: "1mb" }));
 app.use(express.static(__dirname));
@@ -203,7 +145,6 @@ const CACHE_TTL_MS = 2 * 60 * 1000;
 
 function getCached(key) {
   const x = cache.get(key);
-
   if (!x) return null;
 
   if (Date.now() > x.expiresAt) {
@@ -260,7 +201,7 @@ async function nhlFetch(url, timeoutMs = 15000) {
   try {
     const response = await fetch(url, {
       headers: {
-        "User-Agent": "FlousFlous/3.6",
+        "User-Agent": "FlousFlous/3.7",
         Accept: "application/json"
       },
       signal: controller.signal
@@ -394,9 +335,7 @@ function moyennePonderee(s5, s10, field) {
 
 function factorielle(n) {
   let r = 1;
-
   for (let i = 2; i <= n; i++) r *= i;
-
   return r;
 }
 
@@ -456,10 +395,14 @@ function enregistrerAutomatiquement({
     return false;
   }
 
+  const safePlayerIds = Array.isArray(playerIds)
+    ? playerIds
+    : [];
+
   const ids = [
     ...new Set(
-      (playerIds.length
-        ? playerIds
+      (safePlayerIds.length
+        ? safePlayerIds
         : (playerId ? [playerId] : [])
       ).map(String)
     )
@@ -535,7 +478,6 @@ async function getPlayerProfile(id) {
 
   const key = `identity_${playerId}`;
   const cached = getCached(key);
-
   if (cached) return cached;
 
   const profile = await nhlFetch(
@@ -637,7 +579,6 @@ async function getPlayerGames(playerId) {
 
   const key = `games_${id}_${SAISON}_${TYPE_MATCH}`;
   const cached = getCached(key);
-
   if (cached) return cached;
 
   const data = await nhlFetch(
@@ -930,7 +871,6 @@ async function getClubSkaters(team) {
   const code = String(team || "").trim().toUpperCase();
   const key = `club_skaters_${code}_${SAISON}_${TYPE_MATCH}`;
   const cached = getCached(key);
-
   if (cached) return cached;
 
   const [stats, roster] = await Promise.all([
@@ -1705,6 +1645,11 @@ app.get("/api/suivi", (req, res) => {
     enAttente: db.pronostics.filter(
       p => p.statut === "EN_ATTENTE"
     ).length,
+    valides: db.pronostics.filter(
+      p =>
+        p.statut === "VALIDE_GAGNE" ||
+        p.statut === "VALIDE_PERDU"
+    ).length,
     derniersPronostics: db.pronostics
       .slice(-30)
       .reverse()
@@ -1716,15 +1661,20 @@ app.get("/api/seuils", (req, res) => {
 });
 
 app.post("/api/suivi/enregistrer", (req, res) => {
+  const body = req.body || {};
+
   const {
     gameId,
     playerId = null,
-    playerIds = [],
     nom = "",
     marche = "buteur1",
     seuil = 1,
     probabiliteEstimee: prob = 0
-  } = req.body || {};
+  } = body;
+
+  const playerIds = Array.isArray(body.playerIds)
+    ? body.playerIds
+    : [];
 
   if (!gameId || !MARCHES.includes(String(marche))) {
     return res.status(400).json({
@@ -1752,7 +1702,6 @@ app.post("/api/suivi/enregistrer", (req, res) => {
 
   if (tailles[marche]) {
     if (
-      !Array.isArray(playerIds) ||
       playerIds.length !== tailles[marche] ||
       !playerIds.every(x => /^\d+$/.test(String(x)))
     ) {
@@ -1820,7 +1769,7 @@ app.post("/api/suivi/enregistrer", (req, res) => {
   res.status(201).json(
     db.pronostics[db.pronostics.length - 1]
   );
-});
+}
 
 function recalculerEvaluation() {
   const valid = db.pronostics.filter(p =>
@@ -1842,6 +1791,15 @@ function recalculerEvaluation() {
 
   for (const market of MARCHES) {
     const list = valid.filter(p => p.marche === market);
+
+    if (!db.evaluation.parMarche[market]) {
+      db.evaluation.parMarche[market] = {
+        valides: 0,
+        gagnes: 0,
+        biais: 1
+      };
+    }
+
     const stat = db.evaluation.parMarche[market];
 
     stat.valides = list.length;
@@ -1850,13 +1808,13 @@ function recalculerEvaluation() {
       p => p.statut === "VALIDE_GAGNE"
     ).length;
 
-    // Pas d'apprentissage avec un échantillon trop faible.
+    // On apprend uniquement à partir de 5 résultats validés.
     if (list.length >= 5) {
       const observed = stat.gagnes / list.length;
 
       const expected = list.reduce(
-        (s, p) =>
-          s + clamp(
+        (sum, p) =>
+          sum + clamp(
             nombre(p.probabiliteEstimee) / 100,
             0.01,
             0.99
@@ -1871,7 +1829,18 @@ function recalculerEvaluation() {
         clamp(calculatedBias, 0.75, 1.25).toFixed(4)
       );
     } else {
-      stat.biais = 1;
+      // CORRECTION : on conserve le biais déjà appris.
+      const previousBias = Number(stat.biais);
+
+      stat.biais = Number(
+        clamp(
+          Number.isFinite(previousBias) && previousBias > 0
+            ? previousBias
+            : 1,
+          0.75,
+          1.25
+        ).toFixed(4)
+      );
     }
   }
 
@@ -1935,7 +1904,7 @@ function calculerResultatPronostic(prediction, joueurs) {
       return null;
     }
 
-    // Ne jamais considérer un joueur absent du boxscore comme ayant 0 but.
+    // Un joueur absent du boxscore n'est pas automatiquement déclaré perdant.
     if (!ids.every(id => joueurs.has(id))) {
       return null;
     }
@@ -2002,7 +1971,6 @@ async function validerPronostics() {
       return empty;
     }
 
-    // Regrouper les pronostics par match.
     const groups = new Map();
 
     for (const p of pending) {
@@ -2028,7 +1996,6 @@ async function validerPronostics() {
       CONCURRENCE_VALIDATION,
       async gameId => {
         try {
-          // Un seul appel NHL pour tous les pronostics du match.
           const box = await nhlFetch(
             `https://api-web.nhle.com/v1/gamecenter/${encodeURIComponent(gameId)}/boxscore`
           );
@@ -2087,6 +2054,7 @@ async function validerPronostics() {
           };
         } catch (e) {
           errors++;
+
           console.error(
             `Validation match ${gameId}:`,
             e.message
@@ -2146,7 +2114,6 @@ async function validerPronostics() {
   }
 }
 
-// Lancement manuel par POST.
 app.post("/api/suivi/valider", async (req, res) => {
   try {
     res.json(await validerPronostics());
@@ -2155,7 +2122,6 @@ app.post("/api/suivi/valider", async (req, res) => {
   }
 });
 
-// Lancement manuel depuis un navigateur par GET.
 app.get("/api/suivi/valider", async (req, res) => {
   try {
     res.json(await validerPronostics());
@@ -2187,6 +2153,11 @@ app.get("/api/diagnostic", (req, res) => {
         p.statut === "VALIDE_GAGNE" ||
         p.statut === "VALIDE_PERDU"
     ).length,
+    evaluation: db.evaluation,
+    stockage: {
+      fichier: DB_FILE,
+      dossier: DATA_DIR
+    },
     validationAutomatique: {
       active: true,
       intervalleMs: INTERVALLE_VALIDATION,
@@ -2242,7 +2213,10 @@ app.listen(PORT, () => {
     `Validation automatique activée : toutes les ${INTERVALLE_VALIDATION / 60000} minutes.`
   );
 
-  // Première vérification après le démarrage.
+  console.log(
+    `Base de suivi : ${DB_FILE}`
+  );
+
   setTimeout(() => {
     validerPronostics().catch(e => {
       console.error(
@@ -2252,8 +2226,7 @@ app.listen(PORT, () => {
     });
   }, 15000);
 
-  // Vérifications périodiques suivantes.
-  const timer = setInterval(() => {
+  setInterval(() => {
     validerPronostics().catch(e => {
       console.error(
         "Validation périodique :",
@@ -2261,8 +2234,4 @@ app.listen(PORT, () => {
       );
     });
   }, INTERVALLE_VALIDATION);
-
-  if (typeof timer.unref === "function") {
-    timer.unref();
-  }
 });
