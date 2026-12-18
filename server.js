@@ -9,7 +9,7 @@ const SAISON = process.env.SAISON || "20262027";
 const TYPE_MATCH = Number(process.env.TYPE_MATCH || 2);
 const POIDS_5 = 0.4;
 const POIDS_10 = 0.6;
-const VERSION = "3.4-suivi-fiabilise";
+const VERSION = "3.5-selection-intelligente";
 
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const DB_FILE = path.join(DATA_DIR, "flousflous_tracking.json");
@@ -23,6 +23,21 @@ const MARCHES = [
 const MARCHES_INDIVIDUELS = [
   "buteur1", "buteur2", "point1", "point2", "passe1", "passe2"
 ];
+
+// Seuils de sélection du suivi automatique.
+// Les joueurs restent visibles dans les API même s'ils
+// n'atteignent pas ces seuils.
+const SEUILS_SUIVI = {
+  buteur1: { min: 35, maxParMatch: 3 },
+  buteur2: { min: 15, maxParMatch: 3 },
+  point1: { min: 55, maxParMatch: 3 },
+  point2: { min: 30, maxParMatch: 3 },
+  passe1: { min: 40, maxParMatch: 3 },
+  passe2: { min: 15, maxParMatch: 3 },
+  duo: { min: 35, maxParMatch: 3 },
+  trio: { min: 40, maxParMatch: 2 },
+  quatuor: { min: 45, maxParMatch: 2 }
+};
 
 const DEFAULT_DB = {
   pronostics: [],
@@ -99,36 +114,75 @@ function saveDB(data) {
 
 const db = loadDB();
 
-// Nettoyage des anciennes entrées incorrectes de la version 3.3.
-// Les pronostics à 0 %, sans probabilité valide ou totalMatch artificiels
-// ne doivent pas entrer dans les statistiques d'apprentissage.
-const nombreAvantNettoyage = db.pronostics.length;
+// Nettoyage des anciens pronostics automatiques en attente.
+// Les pronostics déjà validés sont toujours conservés.
+// Les entrées totalMatch restent exclues.
+function nettoyerAncienSuivi() {
+  const avant = db.pronostics.length;
+  const meilleurs = new Map();
 
-db.pronostics = db.pronostics.filter(p => {
-  const probabilite = Number(p.probabiliteEstimee);
+  const conserves = db.pronostics.filter(p => {
+    if (p.statut !== "EN_ATTENTE") {
+      return true;
+    }
 
-  if (!Number.isFinite(probabilite) || probabilite <= 0 || probabilite > 100) {
-    return false;
+    const probability = Number(p.probabiliteEstimee);
+    const config = SEUILS_SUIVI[p.marche];
+
+    if (!config || p.marche === "totalMatch") {
+      return false;
+    }
+
+    if (
+      !Number.isFinite(probability) ||
+      probability < config.min ||
+      probability > 100
+    ) {
+      return false;
+    }
+
+    const key = `${p.gameId}|${p.marche}`;
+
+    if (!meilleurs.has(key)) {
+      meilleurs.set(key, []);
+    }
+
+    meilleurs.get(key).push(p);
+    return true;
+  });
+
+  const idsAConserver = new Set();
+
+  for (const list of meilleurs.values()) {
+    list.sort((a, b) =>
+      Number(b.probabiliteEstimee) -
+      Number(a.probabiliteEstimee)
+    );
+
+    const market = list[0]?.marche;
+    const max = SEUILS_SUIVI[market]?.maxParMatch || 3;
+
+    for (const p of list.slice(0, max)) {
+      idsAConserver.add(p.id);
+    }
   }
 
-  if (p.marche === "totalMatch") {
-    return false;
+  db.pronostics = conserves.filter(p => {
+    if (p.statut !== "EN_ATTENTE") return true;
+    return idsAConserver.has(p.id);
+  });
+
+  const supprimes = avant - db.pronostics.length;
+
+  if (supprimes > 0) {
+    console.log(
+      `Nettoyage v3.5 : ${supprimes} anciens pronostics faibles ou en surnombre supprimés.`
+    );
+    saveDB(db);
   }
-
-  if (!MARCHES.includes(p.marche)) {
-    return false;
-  }
-
-  return true;
-});
-
-if (db.pronostics.length !== nombreAvantNettoyage) {
-  console.log(
-    `Nettoyage suivi : ${nombreAvantNettoyage - db.pronostics.length} anciennes entrées incorrectes supprimées.`
-  );
-
-  saveDB(db);
 }
+
+nettoyerAncienSuivi();
 
 app.use(express.json({ limit: "1mb" }));
 app.use(express.static(__dirname));
@@ -196,7 +250,7 @@ async function nhlFetch(url, timeoutMs = 15000) {
   try {
     const response = await fetch(url, {
       headers: {
-        "User-Agent": "FlousFlous/3.4",
+        "User-Agent": "FlousFlous/3.5",
         Accept: "application/json"
       },
       signal: controller.signal
@@ -374,7 +428,6 @@ function probabiliteEstimee(lambda, threshold, market) {
 }
 
 // Enregistrement automatique sécurisé.
-// Une probabilité nulle, absente ou invalide est refusée.
 function enregistrerAutomatiquement({
   gameId,
   playerId = null,
@@ -386,9 +439,6 @@ function enregistrerAutomatiquement({
   match = null
 }) {
   if (!gameId || !MARCHES.includes(marche)) return false;
-
-  // Le marché totalMatch est désactivé tant que sa probabilité
-  // n'est pas calculée avec une véritable ligne de buts.
   if (marche === "totalMatch") return false;
 
   const probability = Number(probabilite);
@@ -1226,40 +1276,71 @@ async function getJoueursDesMatchs(category = "goals") {
   );
 }
 
+// Sélection des meilleurs pronostics par match.
+// Le filtrage concerne le suivi uniquement : il ne retire
+// aucun joueur des réponses envoyées à l'interface.
 function enregistrerListeJoueurs(
   players,
   market,
   probabilityField,
   threshold
 ) {
-  let added = 0;
+  const config = SEUILS_SUIVI[market];
+
+  if (!config) return 0;
+
+  const groupes = new Map();
 
   for (const p of players) {
     if (!p.match?.gameId) continue;
 
     const probability = Number(p[probabilityField]);
 
-    // Protection supplémentaire contre les probabilités nulles.
     if (
       !Number.isFinite(probability) ||
-      probability <= 0 ||
+      probability < config.min ||
       probability > 100
     ) {
       continue;
     }
 
-    if (
-      enregistrerAutomatiquement({
-        gameId: p.match.gameId,
-        playerId: p.id,
-        nom: p.nom,
-        marche: market,
-        seuil: threshold,
-        probabilite: probability,
-        match: p.match
-      })
-    ) {
-      added++;
+    const gameId = String(p.match.gameId);
+
+    if (!groupes.has(gameId)) {
+      groupes.set(gameId, []);
+    }
+
+    groupes.get(gameId).push({
+      player: p,
+      probability
+    });
+  }
+
+  let added = 0;
+
+  for (const list of groupes.values()) {
+    list.sort((a, b) =>
+      b.probability - a.probability ||
+      nombre(b.player.moyenneButsEstimee) -
+      nombre(a.player.moyenneButsEstimee)
+    );
+
+    for (const item of list.slice(0, config.maxParMatch)) {
+      const p = item.player;
+
+      if (
+        enregistrerAutomatiquement({
+          gameId: p.match.gameId,
+          playerId: p.id,
+          nom: p.nom,
+          marche: market,
+          seuil: threshold,
+          probabilite: item.probability,
+          match: p.match
+        })
+      ) {
+        added++;
+      }
     }
   }
 
@@ -1326,22 +1407,20 @@ app.get("/api/pronostics/buteurs", async (req, res) => {
 
 app.get("/api/pronostics/buteurs15", async (req, res) => {
   try {
-    const p = (await getJoueursDesMatchs("goals"))
-      .filter(x => x.probabiliteBut2 > 0)
+    const tous = (await getJoueursDesMatchs("goals"))
       .sort((a, b) =>
         b.probabiliteBut2 - a.probabiliteBut2 ||
         b.moyenneButsEstimee - a.moyenneButsEstimee
-      )
-      .slice(0, 30);
+      );
 
     enregistrerListeJoueurs(
-      p,
+      tous,
       "buteur2",
       "probabiliteBut2",
       2
     );
 
-    res.json(p);
+    res.json(tous.slice(0, 30));
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -1554,18 +1633,45 @@ async function construireCombinaisons(size) {
     size === 3 ? "trio" :
     "quatuor";
 
-  for (const c of result) {
-    if (c.probabiliteButs2 <= 0) continue;
+  const config = SEUILS_SUIVI[market];
+  const parMatch = new Map();
 
-    enregistrerAutomatiquement({
-      gameId: c.match.gameId,
-      playerIds: c.joueurs.map(p => p.id),
-      nom: c.joueurs.map(p => p.nom).join(" + "),
-      marche: market,
-      seuil: 2,
-      probabilite: c.probabiliteButs2,
-      match: c.match
-    });
+  for (const c of result) {
+    const probability = Number(c.probabiliteButs2);
+
+    if (
+      !Number.isFinite(probability) ||
+      probability < config.min ||
+      probability > 100
+    ) {
+      continue;
+    }
+
+    const gameId = String(c.match.gameId);
+
+    if (!parMatch.has(gameId)) {
+      parMatch.set(gameId, []);
+    }
+
+    parMatch.get(gameId).push(c);
+  }
+
+  for (const list of parMatch.values()) {
+    list.sort((a, b) =>
+      b.probabiliteButs2 - a.probabiliteButs2
+    );
+
+    for (const c of list.slice(0, config.maxParMatch)) {
+      enregistrerAutomatiquement({
+        gameId: c.match.gameId,
+        playerIds: c.joueurs.map(p => p.id),
+        nom: c.joueurs.map(p => p.nom).join(" + "),
+        marche: market,
+        seuil: 2,
+        probabilite: c.probabiliteButs2,
+        match: c.match
+      });
+    }
   }
 
   return setCached(key, result, 90 * 1000);
@@ -1630,8 +1736,6 @@ app.get("/api/equipes/buts", async (req, res) => {
   }
 });
 
-// Les estimations de buts par match sont conservées,
-// mais aucun faux pronostic à 50 % n'est enregistré.
 app.get("/api/matchs/buts", async (req, res) => {
   try {
     const matches = await getMatchsActifs();
@@ -1698,6 +1802,11 @@ app.get("/api/suivi", (req, res) => {
       .slice(-30)
       .reverse()
   });
+});
+
+// Configuration des seuils actuellement appliqués.
+app.get("/api/seuils", (req, res) => {
+  res.json(SEUILS_SUIVI);
 });
 
 // Enregistrement manuel complémentaire.
@@ -1813,8 +1922,6 @@ app.post("/api/suivi/enregistrer", (req, res) => {
 });
 
 // Recalcul de l'évaluation globale.
-// Le biais est recalculé directement depuis les résultats,
-// il n'est plus multiplié par son ancienne valeur à chaque appel.
 function recalculerEvaluation() {
   const valid = db.pronostics.filter(p =>
     p.statut === "VALIDE_GAGNE" ||
@@ -1902,18 +2009,18 @@ app.post("/api/suivi/valider", async (req, res) => {
 
         let actual = null;
 
+        const all = [
+          ...(box.playerByGameStats?.homeTeam?.forwards || []),
+          ...(box.playerByGameStats?.homeTeam?.defense || []),
+          ...(box.playerByGameStats?.homeTeam?.defensemen || []),
+          ...(box.playerByGameStats?.awayTeam?.forwards || []),
+          ...(box.playerByGameStats?.awayTeam?.defense || []),
+          ...(box.playerByGameStats?.awayTeam?.defensemen || [])
+        ];
+
         if (
           ["duo", "trio", "quatuor"].includes(prediction.marche)
         ) {
-          const all = [
-            ...(box.playerByGameStats?.homeTeam?.forwards || []),
-            ...(box.playerByGameStats?.homeTeam?.defense || []),
-            ...(box.playerByGameStats?.homeTeam?.defensemen || []),
-            ...(box.playerByGameStats?.awayTeam?.forwards || []),
-            ...(box.playerByGameStats?.awayTeam?.defense || []),
-            ...(box.playerByGameStats?.awayTeam?.defensemen || [])
-          ];
-
           const byId = new Map(
             all.map(p => [String(p.playerId), p])
           );
@@ -1941,15 +2048,6 @@ app.post("/api/suivi/valider", async (req, res) => {
             0
           );
         } else if (prediction.playerId) {
-          const all = [
-            ...(box.playerByGameStats?.homeTeam?.forwards || []),
-            ...(box.playerByGameStats?.homeTeam?.defense || []),
-            ...(box.playerByGameStats?.homeTeam?.defensemen || []),
-            ...(box.playerByGameStats?.awayTeam?.forwards || []),
-            ...(box.playerByGameStats?.awayTeam?.defense || []),
-            ...(box.playerByGameStats?.awayTeam?.defensemen || [])
-          ];
-
           const p = all.find(
             x => String(x.playerId) === String(prediction.playerId)
           );
@@ -2019,6 +2117,7 @@ app.get("/api/diagnostic", (req, res) => {
       derniers5Matchs: POIDS_5,
       derniers10Matchs: POIDS_10
     },
+    seuilsSuivi: SEUILS_SUIVI,
     cacheEntrees: cache.size,
     pronosticsEnregistres: db.pronostics.length,
     pronosticsEnAttente: db.pronostics.filter(
