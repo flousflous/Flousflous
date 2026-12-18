@@ -9,10 +9,13 @@ const SAISON = process.env.SAISON || "20262027";
 const TYPE_MATCH = Number(process.env.TYPE_MATCH || 2);
 const POIDS_5 = 0.4;
 const POIDS_10 = 0.6;
-const VERSION = "3.5-selection-intelligente";
+const VERSION = "3.6-validation-automatique";
 
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const DB_FILE = path.join(DATA_DIR, "flousflous_tracking.json");
+
+const INTERVALLE_VALIDATION = 2 * 60 * 1000;
+const CONCURRENCE_VALIDATION = 4;
 
 const MARCHES = [
   "buteur1", "buteur2", "point1", "point2",
@@ -21,12 +24,10 @@ const MARCHES = [
 ];
 
 const MARCHES_INDIVIDUELS = [
-  "buteur1", "buteur2", "point1", "point2", "passe1", "passe2"
+  "buteur1", "buteur2", "point1",
+  "point2", "passe1", "passe2"
 ];
 
-// Seuils de sélection du suivi automatique.
-// Les joueurs restent visibles dans les API même s'ils
-// n'atteignent pas ces seuils.
 const SEUILS_SUIVI = {
   buteur1: { min: 35, maxParMatch: 3 },
   buteur2: { min: 15, maxParMatch: 3 },
@@ -46,7 +47,10 @@ const DEFAULT_DB = {
     totalGagnes: 0,
     tauxReussiteGlobal: null,
     parMarche: Object.fromEntries(
-      MARCHES.map(k => [k, { valides: 0, gagnes: 0, biais: 1 }])
+      MARCHES.map(k => [
+        k,
+        { valides: 0, gagnes: 0, biais: 1 }
+      ])
     ),
     derniereMiseAJour: null
   }
@@ -63,7 +67,11 @@ function loadDB() {
     ensureDataDir();
 
     if (!fs.existsSync(DB_FILE)) {
-      fs.writeFileSync(DB_FILE, JSON.stringify(DEFAULT_DB, null, 2), "utf8");
+      fs.writeFileSync(
+        DB_FILE,
+        JSON.stringify(DEFAULT_DB, null, 2),
+        "utf8"
+      );
       return cloneDefault();
     }
 
@@ -71,20 +79,23 @@ function loadDB() {
     const base = cloneDefault();
     const parMarche = { ...base.evaluation.parMarche };
 
-    for (const [key, value] of Object.entries(raw.evaluation?.parMarche || {})) {
+    for (const [key, value] of Object.entries(
+      raw.evaluation?.parMarche || {}
+    )) {
       if (parMarche[key]) {
-        parMarche[key] = { ...parMarche[key], ...(value || {}) };
+        parMarche[key] = {
+          ...parMarche[key],
+          ...(value || {})
+        };
       }
     }
-
-    const pronostics = Array.isArray(raw.pronostics)
-      ? raw.pronostics
-      : [];
 
     return {
       ...base,
       ...raw,
-      pronostics,
+      pronostics: Array.isArray(raw.pronostics)
+        ? raw.pronostics
+        : [],
       evaluation: {
         ...base.evaluation,
         ...(raw.evaluation || {}),
@@ -102,9 +113,14 @@ function saveDB(data) {
     ensureDataDir();
 
     const tmp = `${DB_FILE}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), "utf8");
-    fs.renameSync(tmp, DB_FILE);
 
+    fs.writeFileSync(
+      tmp,
+      JSON.stringify(data, null, 2),
+      "utf8"
+    );
+
+    fs.renameSync(tmp, DB_FILE);
     return true;
   } catch (e) {
     console.error("Erreur sauvegarde base :", e.message);
@@ -114,24 +130,17 @@ function saveDB(data) {
 
 const db = loadDB();
 
-// Nettoyage des anciens pronostics automatiques en attente.
-// Les pronostics déjà validés sont toujours conservés.
-// Les entrées totalMatch restent exclues.
 function nettoyerAncienSuivi() {
   const avant = db.pronostics.length;
   const meilleurs = new Map();
 
   const conserves = db.pronostics.filter(p => {
-    if (p.statut !== "EN_ATTENTE") {
-      return true;
-    }
+    if (p.statut !== "EN_ATTENTE") return true;
 
     const probability = Number(p.probabiliteEstimee);
     const config = SEUILS_SUIVI[p.marche];
 
-    if (!config || p.marche === "totalMatch") {
-      return false;
-    }
+    if (!config || p.marche === "totalMatch") return false;
 
     if (
       !Number.isFinite(probability) ||
@@ -143,9 +152,7 @@ function nettoyerAncienSuivi() {
 
     const key = `${p.gameId}|${p.marche}`;
 
-    if (!meilleurs.has(key)) {
-      meilleurs.set(key, []);
-    }
+    if (!meilleurs.has(key)) meilleurs.set(key, []);
 
     meilleurs.get(key).push(p);
     return true;
@@ -176,7 +183,7 @@ function nettoyerAncienSuivi() {
 
   if (supprimes > 0) {
     console.log(
-      `Nettoyage v3.5 : ${supprimes} anciens pronostics faibles ou en surnombre supprimés.`
+      `Nettoyage : ${supprimes} anciens pronostics faibles ou en surnombre supprimés.`
     );
     saveDB(db);
   }
@@ -245,12 +252,15 @@ async function runWithConcurrency(items, limit, worker) {
 
 async function nhlFetch(url, timeoutMs = 15000) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = setTimeout(
+    () => controller.abort(),
+    timeoutMs
+  );
 
   try {
     const response = await fetch(url, {
       headers: {
-        "User-Agent": "FlousFlous/3.5",
+        "User-Agent": "FlousFlous/3.6",
         Accept: "application/json"
       },
       signal: controller.signal
@@ -287,9 +297,7 @@ async function nhlFetch(url, timeoutMs = 15000) {
 
 function valeurNom(v) {
   if (!v) return "";
-
   if (typeof v === "string") return v;
-
   return v.default || v.fr || Object.values(v)[0] || "";
 }
 
@@ -325,7 +333,9 @@ function abbrevEquipe(p) {
     "";
 
   if (Array.isArray(v)) {
-    return String(v[v.length - 1] || "").trim().toUpperCase();
+    return String(v[v.length - 1] || "")
+      .trim()
+      .toUpperCase();
   }
 
   return String(v)
@@ -354,7 +364,8 @@ function clamp(v, min, max) {
 
 function moyenne(games, field) {
   return games.length
-    ? games.reduce((s, g) => s + nombre(g[field]), 0) / games.length
+    ? games.reduce((s, g) => s + nombre(g[field]), 0) /
+      games.length
     : 0;
 }
 
@@ -374,10 +385,7 @@ function moyennePonderee(s5, s10, field) {
   const has5 = Number(s5?.matchs) > 0;
   const has10 = Number(s10?.matchs) > 0;
 
-  if (has5 && has10) {
-    return a * POIDS_5 + b * POIDS_10;
-  }
-
+  if (has5 && has10) return a * POIDS_5 + b * POIDS_10;
   if (has5) return a;
   if (has10) return b;
 
@@ -387,9 +395,7 @@ function moyennePonderee(s5, s10, field) {
 function factorielle(n) {
   let r = 1;
 
-  for (let i = 2; i <= n; i++) {
-    r *= i;
-  }
+  for (let i = 2; i <= n; i++) r *= i;
 
   return r;
 }
@@ -427,7 +433,6 @@ function probabiliteEstimee(lambda, threshold, market) {
   );
 }
 
-// Enregistrement automatique sécurisé.
 function enregistrerAutomatiquement({
   gameId,
   playerId = null,
@@ -466,11 +471,7 @@ function enregistrerAutomatiquement({
     }
   }
 
-  const tailles = {
-    duo: 2,
-    trio: 3,
-    quatuor: 4
-  };
+  const tailles = { duo: 2, trio: 3, quatuor: 4 };
 
   if (tailles[marche]) {
     if (
@@ -490,11 +491,9 @@ function enregistrerAutomatiquement({
   const key =
     `${gameId}|${marche}|${ids.join(",")}|${seuilNormalise}`;
 
-  const exists = db.pronostics.some(
-    p => p.cleUnique === key
-  );
-
-  if (exists) return false;
+  if (db.pronostics.some(p => p.cleUnique === key)) {
+    return false;
+  }
 
   const entry = {
     id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
@@ -547,11 +546,7 @@ async function getPlayerProfile(id) {
     throw new Error(`ID NHL non confirmé : ${playerId}`);
   }
 
-  return setCached(
-    key,
-    profile,
-    6 * 60 * 60 * 1000
-  );
+  return setCached(key, profile, 6 * 60 * 60 * 1000);
 }
 
 async function verifierIdentiteJoueur(player) {
@@ -615,7 +610,6 @@ function normaliserGameLog(game) {
   if (!game || typeof game !== "object") return null;
 
   const date = game.gameDate || game.date || "";
-
   if (!date) return null;
 
   const goals = nombre(game.goals);
@@ -658,7 +652,6 @@ async function getPlayerGames(playerId) {
 
   for (const raw of data.gameLog) {
     const g = normaliserGameLog(raw);
-
     if (!g) continue;
 
     const d = new Date(g.gameDate);
@@ -674,9 +667,7 @@ async function getPlayerGames(playerId) {
       ? String(g.gameId)
       : `${g.gameDate}_${g.goals}_${g.assists}_${g.shots}`;
 
-    if (!unique.has(k)) {
-      unique.set(k, g);
-    }
+    if (!unique.has(k)) unique.set(k, g);
   }
 
   const games = [...unique.values()].sort(
@@ -693,25 +684,10 @@ async function getPlayerGames(playerId) {
 function statsJoueur(games, limit) {
   const last = games.slice(0, limit);
 
-  const goals = last.reduce(
-    (s, g) => s + nombre(g.goals),
-    0
-  );
-
-  const assists = last.reduce(
-    (s, g) => s + nombre(g.assists),
-    0
-  );
-
-  const points = last.reduce(
-    (s, g) => s + nombre(g.points),
-    0
-  );
-
-  const shots = last.reduce(
-    (s, g) => s + nombre(g.shots),
-    0
-  );
+  const goals = last.reduce((s, g) => s + nombre(g.goals), 0);
+  const assists = last.reduce((s, g) => s + nombre(g.assists), 0);
+  const points = last.reduce((s, g) => s + nombre(g.points), 0);
+  const shots = last.reduce((s, g) => s + nombre(g.shots), 0);
 
   return {
     matchs: last.length,
@@ -726,9 +702,7 @@ function statsJoueur(games, limit) {
     buteur15: frequence(last, "goals", 2),
     points15: frequence(last, "points", 2),
     passeur15: frequence(last, "assists", 2),
-    matchsAvecBut: last.filter(
-      g => nombre(g.goals) >= 1
-    ).length,
+    matchsAvecBut: last.filter(g => nombre(g.goals) >= 1).length,
     regulariteButs: frequence(last, "goals", 1),
     regularitePoints: frequence(last, "points", 1),
     regularitePasses: frequence(last, "assists", 1),
@@ -738,7 +712,6 @@ function statsJoueur(games, limit) {
 
 async function getPlayerAnalysis(playerId) {
   const id = String(playerId || "").trim();
-
   const profile = await getPlayerProfile(id);
 
   const officialName = [
@@ -752,7 +725,6 @@ async function getPlayerAnalysis(playerId) {
   });
 
   const games = await getPlayerGames(id);
-
   const s5 = statsJoueur(games, 5);
   const s10 = statsJoueur(games, 10);
 
@@ -829,7 +801,6 @@ function transformerMatch(game) {
 
 async function getMatchsActifs() {
   const cached = getCached("matchs_actifs");
-
   if (cached) return cached;
 
   const [score, schedule] = await Promise.all([
@@ -847,10 +818,7 @@ async function getMatchsActifs() {
 
   for (const g of score.games || []) {
     const m = transformerMatch(g);
-
-    if (m.gameId) {
-      map.set(String(m.gameId), m);
-    }
+    if (m.gameId) map.set(String(m.gameId), m);
   }
 
   for (const day of schedule.gameWeek || []) {
@@ -883,13 +851,8 @@ function buildProchainMatchParEquipe(matches) {
   for (const m of [...matches].sort(
     (a, b) => String(a.date).localeCompare(String(b.date))
   )) {
-    if (!map.has(m.homeTeam)) {
-      map.set(m.homeTeam, m);
-    }
-
-    if (!map.has(m.awayTeam)) {
-      map.set(m.awayTeam, m);
-    }
+    if (!map.has(m.homeTeam)) map.set(m.homeTeam, m);
+    if (!map.has(m.awayTeam)) map.set(m.awayTeam, m);
   }
 
   return map;
@@ -897,14 +860,10 @@ function buildProchainMatchParEquipe(matches) {
 
 async function getStatsEquipe(team) {
   const code = String(team || "").trim().toUpperCase();
-
-  if (!code) {
-    throw new Error("Code équipe manquant.");
-  }
+  if (!code) throw new Error("Code équipe manquant.");
 
   const key = `team_stats_${code}_${SAISON}`;
   const cached = getCached(key);
-
   if (cached) return cached;
 
   const data = await nhlFetch(
@@ -969,7 +928,6 @@ async function getStatsEquipe(team) {
 
 async function getClubSkaters(team) {
   const code = String(team || "").trim().toUpperCase();
-
   const key = `club_skaters_${code}_${SAISON}_${TYPE_MATCH}`;
   const cached = getCached(key);
 
@@ -1022,11 +980,9 @@ async function getClubSkaters(team) {
 
   for (const p of raw) {
     const id = String(p.playerId || p.id || "").trim();
-
     if (!/^\d+$/.test(id)) continue;
 
     const ri = rosterById.get(id);
-
     if (rosterById.size && !ri) continue;
 
     const statsName = nomJoueur(p);
@@ -1040,11 +996,9 @@ async function getClubSkaters(team) {
     }
 
     const name = ri?.name || statsName;
-
     if (!name) continue;
 
     const statTeam = abbrevEquipe(p);
-
     if (statTeam && statTeam !== code) continue;
 
     byId.set(id, {
@@ -1072,7 +1026,6 @@ async function getClubSkaters(team) {
 async function getLeaders(sort, limit = 50) {
   const key = `leaders_${sort}_${limit}`;
   const cached = getCached(key);
-
   if (cached) return cached;
 
   const data = await nhlFetch(
@@ -1090,11 +1043,9 @@ async function getLeaders(sort, limit = 50) {
 async function getJoueursDesMatchs(category = "goals") {
   const key = `joueurs_matchs_${category}_${SAISON}_${TYPE_MATCH}`;
   const cached = getCached(key);
-
   if (cached) return cached;
 
   const matches = await getMatchsActifs();
-
   if (!matches.length) return [];
 
   const matchByTeam = buildProchainMatchParEquipe(matches);
@@ -1164,9 +1115,7 @@ async function getJoueursDesMatchs(category = "goals") {
   }
 
   const unique = [
-    ...new Map(
-      selection.map(p => [String(p.id), p])
-    ).values()
+    ...new Map(selection.map(p => [String(p.id), p])).values()
   ];
 
   const analyses = await runWithConcurrency(
@@ -1263,7 +1212,6 @@ async function getJoueursDesMatchs(category = "goals") {
           `Analyse joueur ${player.nom} (${player.id}):`,
           e.message
         );
-
         return null;
       }
     }
@@ -1276,9 +1224,6 @@ async function getJoueursDesMatchs(category = "goals") {
   );
 }
 
-// Sélection des meilleurs pronostics par match.
-// Le filtrage concerne le suivi uniquement : il ne retire
-// aucun joueur des réponses envoyées à l'interface.
 function enregistrerListeJoueurs(
   players,
   market,
@@ -1286,7 +1231,6 @@ function enregistrerListeJoueurs(
   threshold
 ) {
   const config = SEUILS_SUIVI[market];
-
   if (!config) return 0;
 
   const groupes = new Map();
@@ -1306,9 +1250,7 @@ function enregistrerListeJoueurs(
 
     const gameId = String(p.match.gameId);
 
-    if (!groupes.has(gameId)) {
-      groupes.set(gameId, []);
-    }
+    if (!groupes.has(gameId)) groupes.set(gameId, []);
 
     groupes.get(gameId).push({
       player: p,
@@ -1328,17 +1270,15 @@ function enregistrerListeJoueurs(
     for (const item of list.slice(0, config.maxParMatch)) {
       const p = item.player;
 
-      if (
-        enregistrerAutomatiquement({
-          gameId: p.match.gameId,
-          playerId: p.id,
-          nom: p.nom,
-          marche: market,
-          seuil: threshold,
-          probabilite: item.probability,
-          match: p.match
-        })
-      ) {
+      if (enregistrerAutomatiquement({
+        gameId: p.match.gameId,
+        playerId: p.id,
+        nom: p.nom,
+        marche: market,
+        seuil: threshold,
+        probabilite: item.probability,
+        match: p.match
+      })) {
         added++;
       }
     }
@@ -1346,6 +1286,8 @@ function enregistrerListeJoueurs(
 
   return added;
 }
+
+// ---------------- ROUTES NHL ----------------
 
 app.get("/api/score", async (req, res) => {
   try {
@@ -1375,9 +1317,7 @@ app.get("/api/points", async (req, res) => {
 
 app.get("/api/joueur/:playerId", async (req, res) => {
   try {
-    res.json(
-      await getPlayerAnalysis(req.params.playerId)
-    );
+    res.json(await getPlayerAnalysis(req.params.playerId));
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -1393,10 +1333,7 @@ app.get("/api/pronostics/buteurs", async (req, res) => {
     );
 
     enregistrerListeJoueurs(
-      p,
-      "buteur1",
-      "probabiliteBut1",
-      1
+      p, "buteur1", "probabiliteBut1", 1
     );
 
     res.json(p);
@@ -1414,10 +1351,7 @@ app.get("/api/pronostics/buteurs15", async (req, res) => {
       );
 
     enregistrerListeJoueurs(
-      tous,
-      "buteur2",
-      "probabiliteBut2",
-      2
+      tous, "buteur2", "probabiliteBut2", 2
     );
 
     res.json(tous.slice(0, 30));
@@ -1436,17 +1370,11 @@ app.get("/api/pronostics/points", async (req, res) => {
     );
 
     enregistrerListeJoueurs(
-      p,
-      "point1",
-      "probabilitePoint1",
-      1
+      p, "point1", "probabilitePoint1", 1
     );
 
     enregistrerListeJoueurs(
-      p,
-      "point2",
-      "probabilitePoint2",
-      2
+      p, "point2", "probabilitePoint2", 2
     );
 
     res.json(p);
@@ -1465,17 +1393,11 @@ app.get("/api/passeur", async (req, res) => {
     );
 
     enregistrerListeJoueurs(
-      p,
-      "passe1",
-      "probabilitePasse1",
-      1
+      p, "passe1", "probabilitePasse1", 1
     );
 
     enregistrerListeJoueurs(
-      p,
-      "passe2",
-      "probabilitePasse2",
-      2
+      p, "passe2", "probabilitePasse2", 2
     );
 
     res.json(p);
@@ -1494,10 +1416,7 @@ app.get("/api/defenseurs", async (req, res) => {
       );
 
     enregistrerListeJoueurs(
-      p,
-      "buteur1",
-      "probabiliteBut1",
-      1
+      p, "buteur1", "probabiliteBut1", 1
     );
 
     res.json(p);
@@ -1505,6 +1424,8 @@ app.get("/api/defenseurs", async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
+
+// ---------------- DUOS / TRIOS / QUATUORS ----------------
 
 function creerCombinaisons(players, size, match) {
   const out = [];
@@ -1521,17 +1442,8 @@ function creerCombinaisons(players, size, match) {
         0
       );
 
-      const probability2 = probabiliteEstimee(
-        mean,
-        2,
-        market
-      );
-
-      const probability3 = probabiliteEstimee(
-        mean,
-        3,
-        market
-      );
+      const probability2 = probabiliteEstimee(mean, 2, market);
+      const probability3 = probabiliteEstimee(mean, 3, market);
 
       out.push({
         joueurs: chosen.map(p => ({
@@ -1582,7 +1494,6 @@ function creerCombinaisons(players, size, match) {
 async function construireCombinaisons(size) {
   const key = `combinaisons_${size}_${SAISON}_${TYPE_MATCH}`;
   const cached = getCached(key);
-
   if (cached) return cached;
 
   const players = await getJoueursDesMatchs("goals");
@@ -1649,10 +1560,7 @@ async function construireCombinaisons(size) {
 
     const gameId = String(c.match.gameId);
 
-    if (!parMatch.has(gameId)) {
-      parMatch.set(gameId, []);
-    }
-
+    if (!parMatch.has(gameId)) parMatch.set(gameId, []);
     parMatch.get(gameId).push(c);
   }
 
@@ -1760,13 +1668,11 @@ app.get("/api/matchs/buts", async (req, res) => {
             h.moyenneButsContrePonderee
           ) / 2;
 
-          const total = round2(he + ae);
-
           return {
             ...m,
             moyenneButsDomicile: round2(he),
             moyenneButsExterieur: round2(ae),
-            totalEstime: total,
+            totalEstime: round2(he + ae),
             statistiquesDomicile: h,
             statistiquesExterieur: a
           };
@@ -1790,7 +1696,8 @@ app.get("/api/matchs/buts", async (req, res) => {
   }
 });
 
-// Consultation du suivi.
+// ---------------- SUIVI ET APPRENTISSAGE ----------------
+
 app.get("/api/suivi", (req, res) => {
   res.json({
     evaluation: db.evaluation,
@@ -1804,12 +1711,10 @@ app.get("/api/suivi", (req, res) => {
   });
 });
 
-// Configuration des seuils actuellement appliqués.
 app.get("/api/seuils", (req, res) => {
   res.json(SEUILS_SUIVI);
 });
 
-// Enregistrement manuel complémentaire.
 app.post("/api/suivi/enregistrer", (req, res) => {
   const {
     gameId,
@@ -1843,11 +1748,7 @@ app.post("/api/suivi/enregistrer", (req, res) => {
     }
   }
 
-  const tailles = {
-    duo: 2,
-    trio: 3,
-    quatuor: 4
-  };
+  const tailles = { duo: 2, trio: 3, quatuor: 4 };
 
   if (tailles[marche]) {
     if (
@@ -1921,7 +1822,6 @@ app.post("/api/suivi/enregistrer", (req, res) => {
   );
 });
 
-// Recalcul de l'évaluation globale.
 function recalculerEvaluation() {
   const valid = db.pronostics.filter(p =>
     p.statut === "VALIDE_GAGNE" ||
@@ -1941,10 +1841,7 @@ function recalculerEvaluation() {
     : null;
 
   for (const market of MARCHES) {
-    const list = valid.filter(
-      p => p.marche === market
-    );
-
+    const list = valid.filter(p => p.marche === market);
     const stat = db.evaluation.parMarche[market];
 
     stat.valides = list.length;
@@ -1953,6 +1850,7 @@ function recalculerEvaluation() {
       p => p.statut === "VALIDE_GAGNE"
     ).length;
 
+    // Pas d'apprentissage avec un échantillon trop faible.
     if (list.length >= 5) {
       const observed = stat.gagnes / list.length;
 
@@ -1981,131 +1879,292 @@ function recalculerEvaluation() {
     new Date().toISOString();
 }
 
-// Validation des pronostics après les matchs.
-app.post("/api/suivi/valider", async (req, res) => {
+// ---------------- VALIDATION NHL AUTOMATIQUE ----------------
+
+function joueursDuBoxscore(box) {
+  const home = box.playerByGameStats?.homeTeam || {};
+  const away = box.playerByGameStats?.awayTeam || {};
+
+  const all = [
+    ...(home.forwards || []),
+    ...(home.defense || []),
+    ...(home.defensemen || []),
+    ...(away.forwards || []),
+    ...(away.defense || []),
+    ...(away.defensemen || [])
+  ];
+
+  const byId = new Map();
+
+  for (const p of all) {
+    const id = String(p.playerId || p.id || "").trim();
+
+    if (!/^\d+$/.test(id)) continue;
+
+    const goals = nombre(p.goals);
+    const assists = nombre(p.assists);
+
+    byId.set(id, {
+      playerId: id,
+      goals,
+      assists,
+      points: p.points == null
+        ? goals + assists
+        : nombre(p.points)
+    });
+  }
+
+  return byId;
+}
+
+function calculerResultatPronostic(prediction, joueurs) {
+  if (
+    ["duo", "trio", "quatuor"].includes(prediction.marche)
+  ) {
+    const ids = Array.isArray(prediction.playerIds)
+      ? prediction.playerIds.map(String)
+      : [];
+
+    const tailles = {
+      duo: 2,
+      trio: 3,
+      quatuor: 4
+    };
+
+    if (ids.length !== tailles[prediction.marche]) {
+      return null;
+    }
+
+    // Ne jamais considérer un joueur absent du boxscore comme ayant 0 but.
+    if (!ids.every(id => joueurs.has(id))) {
+      return null;
+    }
+
+    return ids.reduce(
+      (sum, id) => sum + joueurs.get(id).goals,
+      0
+    );
+  }
+
+  const id = String(prediction.playerId || "");
+
+  if (!id || !joueurs.has(id)) return null;
+
+  const player = joueurs.get(id);
+
+  if (prediction.marche.startsWith("buteur")) {
+    return player.goals;
+  }
+
+  if (prediction.marche.startsWith("passe")) {
+    return player.assists;
+  }
+
+  if (prediction.marche.startsWith("point")) {
+    return player.points;
+  }
+
+  return null;
+}
+
+let validationEnCours = false;
+let derniereValidation = null;
+let derniereErreurValidation = null;
+
+async function validerPronostics() {
+  if (validationEnCours) {
+    return {
+      dejaEnCours: true,
+      message: "Une validation est déjà en cours."
+    };
+  }
+
+  validationEnCours = true;
+
   try {
     const pending = db.pronostics.filter(
       p => p.statut === "EN_ATTENTE"
     );
 
-    let updated = 0;
-    let checked = 0;
+    if (!pending.length) {
+      const empty = {
+        pronosticsEnAttente: 0,
+        matchsTerminesVerifies: 0,
+        misAJour: 0,
+        message: "Aucun pronostic en attente."
+      };
 
-    for (const prediction of pending) {
-      try {
-        const box = await nhlFetch(
-          `https://api-web.nhle.com/v1/gamecenter/${encodeURIComponent(prediction.gameId)}/boxscore`
-        );
+      derniereValidation = {
+        ...empty,
+        date: new Date().toISOString()
+      };
 
-        if (
-          !["FINAL", "OFF"].includes(
-            String(box.gameState || "").toUpperCase()
-          )
-        ) {
-          continue;
-        }
-
-        checked++;
-
-        let actual = null;
-
-        const all = [
-          ...(box.playerByGameStats?.homeTeam?.forwards || []),
-          ...(box.playerByGameStats?.homeTeam?.defense || []),
-          ...(box.playerByGameStats?.homeTeam?.defensemen || []),
-          ...(box.playerByGameStats?.awayTeam?.forwards || []),
-          ...(box.playerByGameStats?.awayTeam?.defense || []),
-          ...(box.playerByGameStats?.awayTeam?.defensemen || [])
-        ];
-
-        if (
-          ["duo", "trio", "quatuor"].includes(prediction.marche)
-        ) {
-          const byId = new Map(
-            all.map(p => [String(p.playerId), p])
-          );
-
-          if (
-            !Array.isArray(prediction.playerIds) ||
-            !prediction.playerIds.length
-          ) {
-            continue;
-          }
-
-          if (
-            !prediction.playerIds.every(
-              id => byId.has(String(id))
-            )
-          ) {
-            continue;
-          }
-
-          actual = prediction.playerIds.reduce(
-            (sum, id) =>
-              sum + nombre(
-                byId.get(String(id)).goals
-              ),
-            0
-          );
-        } else if (prediction.playerId) {
-          const p = all.find(
-            x => String(x.playerId) === String(prediction.playerId)
-          );
-
-          if (!p) continue;
-
-          if (prediction.marche.startsWith("buteur")) {
-            actual = nombre(p.goals);
-          } else if (prediction.marche.startsWith("passe")) {
-            actual = nombre(p.assists);
-          } else if (prediction.marche.startsWith("point")) {
-            actual = nombre(p.points);
-          }
-        }
-
-        if (actual === null) continue;
-
-        prediction.resultatReel = actual;
-
-        prediction.statut =
-          actual >= prediction.seuil
-            ? "VALIDE_GAGNE"
-            : "VALIDE_PERDU";
-
-        prediction.dateValidation =
-          new Date().toISOString();
-
-        updated++;
-      } catch (e) {
-        console.error(
-          `Validation ${prediction.id}:`,
-          e.message
-        );
-      }
+      return empty;
     }
 
-    if (updated) {
+    // Regrouper les pronostics par match.
+    const groups = new Map();
+
+    for (const p of pending) {
+      if (!p.gameId) continue;
+
+      const gameId = String(p.gameId);
+
+      if (!groups.has(gameId)) {
+        groups.set(gameId, []);
+      }
+
+      groups.get(gameId).push(p);
+    }
+
+    const matchIds = [...groups.keys()];
+    let matchesChecked = 0;
+    let matchesFinished = 0;
+    let updated = 0;
+    let errors = 0;
+
+    const results = await runWithConcurrency(
+      matchIds,
+      CONCURRENCE_VALIDATION,
+      async gameId => {
+        try {
+          // Un seul appel NHL pour tous les pronostics du match.
+          const box = await nhlFetch(
+            `https://api-web.nhle.com/v1/gamecenter/${encodeURIComponent(gameId)}/boxscore`
+          );
+
+          matchesChecked++;
+
+          const state = String(
+            box.gameState || box.gameScheduleState || ""
+          ).toUpperCase();
+
+          if (!["FINAL", "OFF"].includes(state)) {
+            return {
+              gameId,
+              termine: false,
+              misAJour: 0
+            };
+          }
+
+          matchesFinished++;
+
+          const players = joueursDuBoxscore(box);
+          let matchUpdated = 0;
+
+          for (const prediction of groups.get(gameId) || []) {
+            if (prediction.statut !== "EN_ATTENTE") continue;
+
+            const actual = calculerResultatPronostic(
+              prediction,
+              players
+            );
+
+            if (actual === null) continue;
+
+            const threshold = clamp(
+              Math.floor(nombre(prediction.seuil) || 1),
+              1,
+              50
+            );
+
+            prediction.resultatReel = actual;
+            prediction.statut =
+              actual >= threshold
+                ? "VALIDE_GAGNE"
+                : "VALIDE_PERDU";
+
+            prediction.dateValidation =
+              new Date().toISOString();
+
+            matchUpdated++;
+          }
+
+          return {
+            gameId,
+            termine: true,
+            misAJour: matchUpdated
+          };
+        } catch (e) {
+          errors++;
+          console.error(
+            `Validation match ${gameId}:`,
+            e.message
+          );
+
+          return {
+            gameId,
+            erreur: e.message,
+            misAJour: 0
+          };
+        }
+      }
+    );
+
+    updated = results.reduce(
+      (sum, r) => sum + nombre(r?.misAJour),
+      0
+    );
+
+    if (updated > 0) {
       recalculerEvaluation();
 
       if (!saveDB(db)) {
-        return res.status(500).json({
-          error: "Sauvegarde des validations impossible."
-        });
+        throw new Error(
+          "Sauvegarde des validations impossible."
+        );
       }
     }
 
-    res.json({
+    const response = {
       pronosticsEnAttente: db.pronostics.filter(
         p => p.statut === "EN_ATTENTE"
       ).length,
-      matchsTerminesVerifies: checked,
+      matchsAvecPronostics: matchIds.length,
+      matchsInterroges: matchesChecked,
+      matchsTerminesVerifies: matchesFinished,
       misAJour: updated,
-      evaluation: db.evaluation
-    });
+      erreurs: errors,
+      evaluation: db.evaluation,
+      dateValidation: new Date().toISOString()
+    };
+
+    derniereValidation = response;
+    derniereErreurValidation = null;
+
+    console.log(
+      `Validation automatique : ${matchesFinished} matchs terminés, ${updated} pronostics validés.`
+    );
+
+    return response;
+  } catch (e) {
+    derniereErreurValidation = e.message;
+    console.error("Erreur validation automatique :", e.message);
+    throw e;
+  } finally {
+    validationEnCours = false;
+  }
+}
+
+// Lancement manuel par POST.
+app.post("/api/suivi/valider", async (req, res) => {
+  try {
+    res.json(await validerPronostics());
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
 });
+
+// Lancement manuel depuis un navigateur par GET.
+app.get("/api/suivi/valider", async (req, res) => {
+  try {
+    res.json(await validerPronostics());
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ---------------- DIAGNOSTIC ----------------
 
 app.get("/api/diagnostic", (req, res) => {
   res.json({
@@ -2123,15 +2182,25 @@ app.get("/api/diagnostic", (req, res) => {
     pronosticsEnAttente: db.pronostics.filter(
       p => p.statut === "EN_ATTENTE"
     ).length,
+    pronosticsValides: db.pronostics.filter(
+      p =>
+        p.statut === "VALIDE_GAGNE" ||
+        p.statut === "VALIDE_PERDU"
+    ).length,
+    validationAutomatique: {
+      active: true,
+      intervalleMs: INTERVALLE_VALIDATION,
+      enCours: validationEnCours,
+      derniereValidation,
+      derniereErreur: derniereErreurValidation
+    },
     heureServeur: new Date().toISOString()
   });
 });
 
 app.get("/api/diagnostic/joueur/:playerId", async (req, res) => {
   try {
-    const id = String(
-      req.params.playerId || ""
-    ).trim();
+    const id = String(req.params.playerId || "").trim();
 
     if (!/^\d+$/.test(id)) {
       return res.status(400).json({
@@ -2162,8 +2231,38 @@ app.get("/api/diagnostic/joueur/:playerId", async (req, res) => {
   }
 });
 
+// ---------------- DEMARRAGE ET AUTOMATISATION ----------------
+
 app.listen(PORT, () => {
   console.log(
     `FlousFlous démarré port ${PORT} | ${VERSION} | Saison ${SAISON} | Type ${TYPE_MATCH}`
   );
+
+  console.log(
+    `Validation automatique activée : toutes les ${INTERVALLE_VALIDATION / 60000} minutes.`
+  );
+
+  // Première vérification après le démarrage.
+  setTimeout(() => {
+    validerPronostics().catch(e => {
+      console.error(
+        "Première validation automatique :",
+        e.message
+      );
+    });
+  }, 15000);
+
+  // Vérifications périodiques suivantes.
+  const timer = setInterval(() => {
+    validerPronostics().catch(e => {
+      console.error(
+        "Validation périodique :",
+        e.message
+      );
+    });
+  }, INTERVALLE_VALIDATION);
+
+  if (typeof timer.unref === "function") {
+    timer.unref();
+  }
 });
