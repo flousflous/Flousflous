@@ -1,4 +1,3 @@
-
 const express = require("express");
 const path = require("path");
 const fs = require("fs");
@@ -11,12 +10,13 @@ const TYPE_MATCH = Number(process.env.TYPE_MATCH || 2);
 
 const POIDS_5 = 0.60;
 const POIDS_PRECEDENTS = 0.40;
-const VERSION = "4.0.0-moteur-tirs-matchups";
+const VERSION = "4.0.1-controle-identite-renforce";
 
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const DB_FILE = path.join(DATA_DIR, "flousflous_tracking.json");
 const INTERVALLE_VALIDATION = 2 * 60 * 1000;
 const CONCURRENCE_VALIDATION = 4;
+const CONCURRENCE_IDENTITE = 4;
 
 const pool = process.env.DATABASE_URL
   ? new Pool({
@@ -99,8 +99,11 @@ function lireAncienneBaseLocale() {
   try {
     ensureDataDir();
     if (!fs.existsSync(DB_FILE)) return null;
+
     const raw = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
+
     if (!raw || !Array.isArray(raw.pronostics)) return null;
+
     return normaliserDB(raw);
   } catch (e) {
     console.error("Lecture ancienne base locale :", e.message);
@@ -122,6 +125,7 @@ async function loadDB() {
   }
 
   const neonData = result.rows[0].data || {};
+
   const neonVide =
     !Array.isArray(neonData.pronostics) && !neonData.evaluation;
 
@@ -132,6 +136,7 @@ async function loadDB() {
       console.log(
         `Import de ${ancienneBase.pronostics.length} pronostics locaux vers Neon.`
       );
+
       await saveDB(ancienneBase);
       return ancienneBase;
     }
@@ -142,7 +147,9 @@ async function loadDB() {
   }
 
   const base = normaliserDB(neonData);
+
   console.log(`Neon chargé : ${base.pronostics.length} pronostics.`);
+
   return base;
 }
 
@@ -163,7 +170,9 @@ async function saveDB(data) {
 
     try {
       ensureDataDir();
+
       const tmp = `${DB_FILE}.tmp`;
+
       fs.writeFileSync(tmp, JSON.stringify(data, null, 2), "utf8");
       fs.renameSync(tmp, DB_FILE);
     } catch (e) {
@@ -184,7 +193,9 @@ app.use((req, res, next) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+
   if (req.method === "OPTIONS") return res.sendStatus(204);
+
   next();
 });
 
@@ -209,6 +220,7 @@ const CACHE_TTL_MS = 3 * 60 * 1000;
 
 function getCached(key) {
   const x = cache.get(key);
+
   if (!x) return null;
 
   if (Date.now() > x.expiresAt) {
@@ -224,6 +236,7 @@ function setCached(key, value, ttl = CACHE_TTL_MS) {
     value,
     expiresAt: Date.now() + ttl
   });
+
   return value;
 }
 
@@ -261,13 +274,14 @@ async function nhlFetch(url, timeoutMs = 15000) {
   try {
     const response = await fetch(url, {
       headers: {
-        "User-Agent": "FlousFlous/4.0.0",
+        "User-Agent": "FlousFlous/4.0.1",
         Accept: "application/json"
       },
       signal: controller.signal
     });
 
     const body = await response.text();
+
     let data;
 
     try {
@@ -277,11 +291,15 @@ async function nhlFetch(url, timeoutMs = 15000) {
     }
 
     if (!response.ok) {
-      throw new Error(
+      const error = new Error(
         `NHL HTTP ${response.status}: ${String(
           data.message || data.error || body || "erreur"
         ).slice(0, 300)}`
       );
+
+      error.status = response.status;
+
+      throw error;
     }
 
     return data;
@@ -289,6 +307,7 @@ async function nhlFetch(url, timeoutMs = 15000) {
     if (e.name === "AbortError") {
       throw new Error("Délai dépassé lors de l'appel NHL.");
     }
+
     throw e;
   } finally {
     clearTimeout(timer);
@@ -297,7 +316,9 @@ async function nhlFetch(url, timeoutMs = 15000) {
 
 function valeurNom(v) {
   if (!v) return "";
+
   if (typeof v === "string") return v;
+
   return v.default || v.fr || Object.values(v)[0] || "";
 }
 
@@ -349,6 +370,7 @@ function photoJoueur(id, team) {
 
 function nombre(v) {
   const n = Number(v);
+
   return Number.isFinite(n) ? n : 0;
 }
 
@@ -399,7 +421,9 @@ function moyennePonderee(s5, precedents5, field) {
 
 function factorielle(n) {
   let r = 1;
+
   for (let i = 2; i <= n; i++) r *= i;
+
   return r;
 }
 
@@ -417,14 +441,8 @@ function probabilitePoisson(lambda, threshold) {
 }
 
 /*
- * VERSION 4.0 :
  * Le volume de tirs récents est comparé au volume habituel du joueur.
- *
  * Ce facteur ne prétend pas calculer un taux de conversion.
- * Il ajuste prudemment la moyenne de buts déjà observée.
- *
- * Écart de tirs limité à +/- 40 %.
- * Influence maximale sur lambda : +/- 12 %.
  */
 function calculerFacteurVolumeTirs(tirsRecents, tirsReference) {
   const recent = nombre(tirsRecents);
@@ -442,10 +460,7 @@ function calculerFacteurVolumeTirs(tirsRecents, tirsReference) {
 }
 
 /*
- * Ajustement défensif :
- * comparaison de l'attaque de l'équipe du joueur
- * et des buts encaissés par l'adversaire.
- *
+ * Ajustement défensif conservé dans cette version.
  * Facteur borné entre 0.90 et 1.10.
  */
 function calculerFacteurMatch(own, opponent) {
@@ -465,9 +480,7 @@ function calculerFacteurMatch(own, opponent) {
  * Probabilité :
  * - Poisson : 65 %
  * - fréquence réelle : 35 %
- * - biais appris dans Neon : appliqué à lambda
- *
- * Les probabilités restent des estimations statistiques.
+ * - biais appris dans Neon : appliqué à lambda.
  */
 function probabiliteEstimee(
   lambda,
@@ -485,7 +498,11 @@ function probabiliteEstimee(
       : 1;
 
   const adjustedLambda = Math.max(0, lambda * bias);
-  const poisson = probabilitePoisson(adjustedLambda, threshold);
+
+  const poisson = probabilitePoisson(
+    adjustedLambda,
+    threshold
+  );
 
   let empirical = null;
 
@@ -528,6 +545,7 @@ async function enregistrerAutomatiquement({
   persist = true
 }) {
   if (!gameId || !MARCHES.includes(marche)) return false;
+
   if (marche === "totalMatch") return false;
 
   const probability = Number(probabilite);
@@ -610,11 +628,23 @@ async function enregistrerAutomatiquement({
   return true;
 }
 
+/* =========================================================
+   CONTRÔLE D'IDENTITÉ NHL
+   ========================================================= */
+
+class ErreurIdentiteJoueur extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "ErreurIdentiteJoueur";
+    this.code = "IDENTITE_INVALIDE";
+  }
+}
+
 async function getPlayerProfile(id) {
   const playerId = String(id || "").trim();
 
   if (!/^\d+$/.test(playerId)) {
-    throw new Error("Identifiant NHL invalide.");
+    throw new ErreurIdentiteJoueur("Identifiant NHL invalide.");
   }
 
   const key = `identity_${playerId}`;
@@ -630,54 +660,180 @@ async function getPlayerProfile(id) {
     profile.playerId &&
     String(profile.playerId) !== playerId
   ) {
-    throw new Error(`ID NHL non confirmé : ${playerId}`);
+    throw new ErreurIdentiteJoueur(
+      `L'ID NHL retourné ne correspond pas à ${playerId}.`
+    );
   }
 
   return setCached(key, profile, 60 * 60 * 1000);
 }
 
+/*
+ * Vérification stricte :
+ * 1. L'ID doit être numérique.
+ * 2. Le profil officiel doit correspondre à l'ID demandé.
+ * 3. Le nom officiel doit correspondre au nom de la liste NHL.
+ * 4. Si la NHL fournit une équipe officielle, elle doit correspondre.
+ *
+ * En cas d'indisponibilité temporaire de l'API :
+ * le joueur est conservé comme NON VÉRIFIÉ.
+ *
+ * En cas d'identité ou d'équipe incorrecte :
+ * une erreur IDENTITE_INVALIDE est renvoyée et le joueur est exclu.
+ */
 async function verifierIdentiteJoueur(player) {
   const id = String(
     player?.playerId || player?.id || ""
   ).trim();
 
+  const listedName = String(
+    player?.nom || player?.name || ""
+  ).trim();
+
+  const listedTeam = String(
+    player?.equipe || player?.team || ""
+  ).trim().toUpperCase();
+
   if (!/^\d+$/.test(id)) {
-    throw new Error(
-      `ID NHL invalide pour ${player?.nom || "joueur"}`
+    throw new ErreurIdentiteJoueur(
+      `ID NHL invalide pour ${listedName || "joueur inconnu"}.`
     );
   }
 
-  const profile = await getPlayerProfile(id);
+  let profile;
+
+  try {
+    profile = await getPlayerProfile(id);
+  } catch (e) {
+    /*
+     * Un 404 ou un ID explicitement incorrect est considéré
+     * comme une identité invalide.
+     *
+     * Les erreurs réseau, délais dépassés, erreurs 429 et 5xx
+     * sont considérées comme des indisponibilités temporaires.
+     */
+    if (
+      e.code === "IDENTITE_INVALIDE" ||
+      e.status === 404 ||
+      e.status === 400
+    ) {
+      throw new ErreurIdentiteJoueur(e.message);
+    }
+
+    console.warn(
+      `Profil NHL temporairement indisponible pour ${listedName} (${id}) :`,
+      e.message
+    );
+
+    return {
+      playerId: id,
+      nomOfficiel: null,
+      equipeOfficielle: null,
+      verifie: false,
+      equipeVerifiee: false,
+      statut: "NON_VERIFIE_API_INDISPONIBLE",
+      raison: e.message
+    };
+  }
+
+  const profileId = String(profile.playerId || "").trim();
+
+  if (profileId && profileId !== id) {
+    throw new ErreurIdentiteJoueur(
+      `ID officiel différent pour ${listedName} (${id}).`
+    );
+  }
 
   const officialName = [
     valeurNom(profile.firstName),
     valeurNom(profile.lastName)
-  ].filter(Boolean).join(" ").trim() || player?.nom || `Joueur ${id}`;
+  ].filter(Boolean).join(" ").trim();
 
   const officialTeam = String(
     profile.currentTeamAbbrev || ""
-  ).toUpperCase();
+  ).trim().toUpperCase();
 
-  const listedTeam = String(
-    player?.equipe || ""
-  ).toUpperCase();
+  const officialPosition = String(
+    profile.position || ""
+  ).trim().toUpperCase();
 
+  /*
+   * Si le profil existe mais ne fournit pas son ID ou son nom,
+   * on ne confirme pas l'identité.
+   * On conserve le joueur sans le déclarer vérifié.
+   */
+  if (!profileId || !officialName) {
+    return {
+      playerId: id,
+      nomOfficiel: officialName || null,
+      equipeOfficielle: officialTeam || null,
+      posteOfficiel: officialPosition || null,
+      verifie: false,
+      equipeVerifiee: false,
+      statut: "NON_VERIFIE_PROFIL_INCOMPLET",
+      raison: "Le profil NHL ne fournit pas toutes les informations nécessaires."
+    };
+  }
+
+  /*
+   * Comparaison des noms sans tenir compte :
+   * - des accents ;
+   * - des espaces ;
+   * - des tirets ;
+   * - des majuscules.
+   */
+  const normalizedListedName = normaliserNom(listedName);
+  const normalizedOfficialName = normaliserNom(officialName);
+
+  if (
+    !normalizedListedName ||
+    normalizedListedName !== normalizedOfficialName
+  ) {
+    throw new ErreurIdentiteJoueur(
+      `Nom incorrect pour l'ID ${id} : ` +
+      `"${listedName}" au lieu de "${officialName}".`
+    );
+  }
+
+  /*
+   * Si la NHL fournit une équipe, elle doit correspondre
+   * à celle de la liste utilisée pour le pronostic.
+   */
   if (
     officialTeam &&
     listedTeam &&
     officialTeam !== listedTeam
   ) {
-    console.warn(
-      `Équipe différente pour ${officialName} (${id}): ` +
-      `${listedTeam} vs ${officialTeam}`
+    throw new ErreurIdentiteJoueur(
+      `Équipe incorrecte pour ${officialName} (${id}) : ` +
+      `${listedTeam} au lieu de ${officialTeam}.`
     );
   }
 
+  /*
+   * Si le nom et l'ID sont confirmés mais que la NHL
+   * ne donne pas d'équipe actuelle, on conserve le joueur.
+   * L'équipe n'est simplement pas déclarée vérifiée.
+   */
+  const equipeVerifiee = Boolean(
+    officialTeam &&
+    listedTeam &&
+    officialTeam === listedTeam
+  );
+
   return {
-    profile,
     playerId: id,
     nomOfficiel: officialName,
-    equipeOfficielle: officialTeam || listedTeam || null
+    equipeOfficielle: officialTeam || null,
+    posteOfficiel: officialPosition || null,
+    verifie: true,
+    equipeVerifiee,
+    statut: equipeVerifiee
+      ? "VERIFIE"
+      : "VERIFIE_NOM_ID_EQUIPE_NON_CONFIRMEE",
+    raison: equipeVerifiee
+      ? null
+      : "Nom et ID confirmés, mais équipe officielle non disponible."
   };
 }
 
@@ -685,6 +841,7 @@ function normaliserGameLog(game) {
   if (!game || typeof game !== "object") return null;
 
   const date = game.gameDate || game.date || "";
+
   if (!date) return null;
 
   const goals = nombre(game.goals);
@@ -728,6 +885,7 @@ async function getPlayerGames(playerId) {
 
   for (const raw of data.gameLog) {
     const g = normaliserGameLog(raw);
+
     if (!g) continue;
 
     const d = new Date(g.gameDate);
@@ -786,24 +944,31 @@ function statsJoueur(games, limit, offset = 0) {
     passes: assists,
     points,
     tirs: shots,
+
     moyenneButs: round2(moyenne(last, "goals")),
     moyennePasses: round2(moyenne(last, "assists")),
     moyennePoints: round2(moyenne(last, "points")),
     moyenneTirs: round2(moyenne(last, "shots")),
+
     buteur15: frequence(last, "goals", 2),
     points15: frequence(last, "points", 2),
     passeur15: frequence(last, "assists", 2),
+
     matchsAvecBut: last.filter(
       g => nombre(g.goals) >= 1
     ).length,
+
     regulariteButs: frequence(last, "goals", 1),
     regularitePoints: frequence(last, "points", 1),
     regularitePasses: frequence(last, "assists", 1),
     regularite: frequence(last, "goals", 1),
+
     goalsFrequence1: frequence(last, "goals", 1),
     goalsFrequence2: frequence(last, "goals", 2),
+
     assistsFrequence1: frequence(last, "assists", 1),
     assistsFrequence2: frequence(last, "assists", 2),
+
     pointsFrequence1: frequence(last, "points", 1),
     pointsFrequence2: frequence(last, "points", 2)
   };
@@ -811,6 +976,7 @@ function statsJoueur(games, limit, offset = 0) {
 
 async function getPlayerAnalysis(playerId) {
   const id = String(playerId || "").trim();
+
   const profile = await getPlayerProfile(id);
 
   const identity = await verifierIdentiteJoueur({
@@ -854,9 +1020,15 @@ async function getPlayerAnalysis(playerId) {
 
   return {
     playerId: id,
-    nom: identity.nomOfficiel,
+    nom: identity.nomOfficiel || nomJoueur(profile),
     equipe: profile.currentTeamAbbrev || null,
     poste: profile.position || null,
+
+    controleIdentite: {
+      verifie: identity.verifie,
+      equipeVerifiee: identity.equipeVerifiee,
+      statut: identity.statut
+    },
 
     statistiques5: s5,
     statistiques10: s10,
@@ -935,10 +1107,13 @@ function transformerMatch(game) {
     date: game.startTimeUTC || game.gameDate || "",
     homeTeam: h,
     awayTeam: a,
+
     homeName: valeurNom(home.name) ||
       valeurNom(home.commonName) || h,
+
     awayName: valeurNom(away.name) ||
       valeurNom(away.commonName) || a,
+
     homeScore: nombre(home.score),
     awayScore: nombre(away.score)
   };
@@ -946,6 +1121,7 @@ function transformerMatch(game) {
 
 async function getMatchsActifs() {
   const cached = getCached("matchs_actifs");
+
   if (cached) return cached;
 
   const [score, schedule] = await Promise.all([
@@ -966,6 +1142,7 @@ async function getMatchsActifs() {
 
   for (const g of score.games || []) {
     const m = transformerMatch(g);
+
     if (m.gameId) map.set(String(m.gameId), m);
   }
 
@@ -1053,9 +1230,11 @@ async function getStatsEquipe(team) {
       matchs: list.length,
       butsPour: gf,
       butsContre: ga,
+
       moyenneButsPour: list.length
         ? round2(gf / list.length)
         : 0,
+
       moyenneButsContre: list.length
         ? round2(ga / list.length)
         : 0
@@ -1068,6 +1247,7 @@ async function getStatsEquipe(team) {
 
   return setCached(key, {
     equipe: code,
+
     statistiques5: s5,
     statistiques10: s10,
     statistiques5Precedents: precedents5,
@@ -1138,6 +1318,7 @@ async function getClubSkaters(team) {
 
   for (const p of raw) {
     const id = String(p.playerId || p.id || "").trim();
+
     if (!/^\d+$/.test(id)) continue;
 
     const ri = rosterById.get(id);
@@ -1146,6 +1327,7 @@ async function getClubSkaters(team) {
     if (!name) continue;
 
     const statTeam = abbrevEquipe(p);
+
     if (statTeam && statTeam !== code) continue;
 
     byId.set(id, {
@@ -1177,6 +1359,9 @@ async function getClubSkaters(team) {
   return setCached(key, [...byId.values()], 15 * 60 * 1000);
 }
 
+/*
+ * Les classements NHL sont conservés pour les routes leaders.
+ */
 async function getLeaders(sort, limit = 50) {
   const key = `leaders_${sort}_${limit}`;
   const cached = getCached(key);
@@ -1193,6 +1378,15 @@ async function getLeaders(sort, limit = 50) {
   );
 }
 
+/*
+ * Construction des joueurs disponibles pour les matchs.
+ *
+ * NOUVEAU :
+ * - chaque joueur est vérifié individuellement par son ID NHL ;
+ * - une identité ou une équipe incorrecte entraîne son exclusion ;
+ * - une panne temporaire NHL conserve le joueur en NON VÉRIFIÉ ;
+ * - les vérifications sont limitées à 4 en parallèle.
+ */
 async function getJoueursDesMatchs(category = "goals") {
   const key = `joueurs_matchs_${category}_${SAISON}_${TYPE_MATCH}`;
   const cached = getCached(key);
@@ -1200,6 +1394,7 @@ async function getJoueursDesMatchs(category = "goals") {
   if (cached) return cached;
 
   const matches = await getMatchsActifs();
+
   if (!matches.length) return [];
 
   const matchByTeam = buildProchainMatchParEquipe(matches);
@@ -1253,12 +1448,8 @@ async function getJoueursDesMatchs(category = "goals") {
     const ids = new Set(top.map(p => String(p.id)));
 
     /*
-     * Sélection complémentaire version 4.0 :
-     * on repère jusqu'à 4 joueurs supplémentaires
-     * ayant un volume de tirs intéressant.
-     *
-     * Cela permet de ne pas limiter le moteur aux stars
-     * ou aux meilleurs buteurs de la saison.
+     * Sélection complémentaire :
+     * jusqu'à 4 joueurs supplémentaires avec un volume de tirs intéressant.
      */
     const opportunities = players
       .filter(p =>
@@ -1287,10 +1478,76 @@ async function getJoueursDesMatchs(category = "goals") {
     ).values()
   ];
 
-  const analyses = await runWithConcurrency(
+  /*
+   * ÉTAPE 1 : vérification individuelle de l'identité.
+   */
+  const identities = await runWithConcurrency(
     unique,
-    10,
+    CONCURRENCE_IDENTITE,
     async player => {
+      try {
+        const identity = await verifierIdentiteJoueur(player);
+
+        return {
+          player,
+          identity,
+          excluded: false
+        };
+      } catch (e) {
+        if (e.code === "IDENTITE_INVALIDE") {
+          console.warn(
+            `JOUEUR EXCLU : ${player.nom} (${player.id}) : ${e.message}`
+          );
+
+          return {
+            player,
+            identity: {
+              verifie: false,
+              equipeVerifiee: false,
+              statut: "EXCLU_IDENTITE_INCORRECTE",
+              raison: e.message
+            },
+            excluded: true
+          };
+        }
+
+        console.error(
+          `Vérification identité ${player.nom} (${player.id}) :`,
+          e.message
+        );
+
+        return {
+          player,
+          identity: {
+            verifie: false,
+            equipeVerifiee: false,
+            statut: "NON_VERIFIE_ERREUR_TEMPORAIRE",
+            raison: e.message
+          },
+          excluded: false
+        };
+      }
+    }
+  );
+
+  /*
+   * Les joueurs dont l'identité est incorrecte sont éliminés.
+   * Les joueurs temporairement non vérifiés restent disponibles.
+   */
+  const verifiedCandidates = identities.filter(
+    x => x && !x.excluded
+  );
+
+  /*
+   * ÉTAPE 2 : récupération des historiques et calculs.
+   */
+  const analyses = await runWithConcurrency(
+    verifiedCandidates,
+    8,
+    async candidate => {
+      const player = candidate.player;
+      const identity = candidate.identity;
+
       try {
         const games = await getPlayerGames(player.id);
 
@@ -1329,7 +1586,6 @@ async function getJoueursDesMatchs(category = "goals") {
           "moyenneTirs"
         );
 
-        // Comparaison du volume récent au volume de tirs saison.
         const facteurTirs = calculerFacteurVolumeTirs(
           tw,
           player.moyenneTirsSaison
@@ -1345,6 +1601,20 @@ async function getJoueursDesMatchs(category = "goals") {
 
         return {
           ...player,
+
+          nom: identity.nomOfficiel || player.nom,
+
+          controleIdentite: {
+            verifieParProfilIndividuel: identity.verifie,
+            equipeVerifiee: identity.equipeVerifiee,
+            statut: identity.statut,
+            playerId: String(player.id),
+            nomListe: player.nom,
+            nomOfficiel: identity.nomOfficiel || null,
+            equipeListe: player.equipe,
+            equipeOfficielle: identity.equipeOfficielle || null,
+            raison: identity.raison || null
+          },
 
           stats5: s5,
           stats10: s10,
@@ -1430,28 +1700,37 @@ async function getJoueursDesMatchs(category = "goals") {
             goals, 2, "buteur2", s5, precedents5, "goals"
           ),
 
-          typeEstimation: "estimation_statistique_indicative",
-
-          controleIdentite: {
-            verifieParProfilIndividuel: false,
-            playerId: String(player.id),
-            nomListe: player.nom,
-            equipeListe: player.equipe
-          }
+          typeEstimation: "estimation_statistique_indicative"
         };
       } catch (e) {
         console.error(
           `Analyse joueur ${player.nom} (${player.id}):`,
           e.message
         );
+
         return null;
       }
     }
   );
 
+  const finalPlayers = analyses.filter(Boolean);
+
+  const verifiedCount = finalPlayers.filter(
+    p => p.controleIdentite?.verifieParProfilIndividuel
+  ).length;
+
+  const unverifiedCount = finalPlayers.length - verifiedCount;
+
+  console.log(
+    `Contrôle identité ${category} : ` +
+    `${verifiedCount} confirmés, ` +
+    `${unverifiedCount} non vérifiés, ` +
+    `${identities.filter(x => x?.excluded).length} exclus.`
+  );
+
   return setCached(
     key,
-    analyses.filter(Boolean),
+    finalPlayers,
     3 * 60 * 1000
   );
 }
@@ -1463,6 +1742,7 @@ async function enregistrerListeJoueurs(
   threshold
 ) {
   const config = SEUILS_SUIVI[market];
+
   if (!config) return 0;
 
   const longueurInitiale = db.pronostics.length;
@@ -1471,6 +1751,13 @@ async function enregistrerListeJoueurs(
   for (const p of players) {
     if (!p.match?.gameId) continue;
 
+    /*
+     * Les joueurs non vérifiés temporairement sont conservés
+     * dans les pronostics, mais leur statut reste visible dans
+     * controleIdentite.
+     *
+     * Les joueurs avec identité incorrecte ont déjà été exclus.
+     */
     const probability = Number(p[probabilityField]);
 
     if (
@@ -1522,6 +1809,7 @@ async function enregistrerListeJoueurs(
 
   if (added > 0 && !(await saveDB(db))) {
     db.pronostics.splice(longueurInitiale);
+
     throw new Error(
       "Impossible de sauvegarder les pronostics dans Neon."
     );
@@ -1711,16 +1999,22 @@ function creerCombinaisons(players, size, match) {
           team: p.equipe,
           adversaire: p.adversaire,
           photo: p.photo,
+
           buts5: p.buts5,
           buts10: p.buts10,
+
           moyenneButs5: p.moyenneButs5,
           moyenneButs10: p.moyenneButs10,
           moyenneButsPonderee: p.moyenneButsPonderee,
           moyenneButsEstimee: p.moyenneButsEstimee,
+
           moyenneTirsPonderee: p.moyenneTirsPonderee,
           facteurVolumeTirs: p.facteurVolumeTirs,
+
           stats5: p.stats5,
-          stats10: p.stats10
+          stats10: p.stats10,
+
+          controleIdentite: p.controleIdentite
         })),
 
         match,
@@ -1860,6 +2154,7 @@ async function construireCombinaisons(size) {
 
   if (added > 0 && !(await saveDB(db))) {
     db.pronostics.splice(longueurInitiale);
+
     throw new Error(
       "Impossible de sauvegarder les combinaisons dans Neon."
     );
@@ -1952,9 +2247,11 @@ app.get("/api/matchs/buts", async (req, res) => {
 
           return {
             ...m,
+
             moyenneButsDomicile: round2(he),
             moyenneButsExterieur: round2(ae),
             totalEstime: round2(he + ae),
+
             statistiquesDomicile: h,
             statistiquesExterieur: a
           };
@@ -2233,6 +2530,7 @@ function joueursDuBoxscore(box) {
       playerId: id,
       goals,
       assists,
+
       points:
         p.points == null
           ? goals + assists
@@ -2305,6 +2603,7 @@ async function validerPronostics() {
   }
 
   validationEnCours = true;
+
   const snapshot = JSON.stringify(db);
 
   try {
@@ -2503,6 +2802,12 @@ app.get("/api/suivi/valider", async (req, res) => {
 // ---------------- DIAGNOSTIC ----------------
 
 app.get("/api/diagnostic", (req, res) => {
+  const controles = {
+    verifies: 0,
+    nonVerifies: 0,
+    exclus: 0
+  };
+
   res.json({
     application: "FlousFlous",
     version: VERSION,
@@ -2523,12 +2828,25 @@ app.get("/api/diagnostic", (req, res) => {
       comparaisonTirs: "volume récent contre moyenne saison",
       influenceMaximaleTirs: 12,
       ajustementMatch: true,
+
       limiteFacteurMatch: {
         min: 0.90,
         max: 1.10
       },
+
       tempsDeGlaceUtilise: false,
       tauxConversionTirsInventé: false
+    },
+
+    controleIdentite: {
+      actif: true,
+      verificationIndividuelle: true,
+      comparaisonIdNHL: true,
+      comparaisonNomOfficiel: true,
+      comparaisonEquipeOfficielle: true,
+      concurrenceMaximale: CONCURRENCE_IDENTITE,
+      profilIndisponible: "joueur conservé comme non vérifié",
+      identiteIncorrecte: "joueur exclu des pronostics"
     },
 
     selectionJoueurs: {
@@ -2588,20 +2906,26 @@ app.get("/api/diagnostic/joueur/:playerId", async (req, res) => {
 
     const profile = await getPlayerProfile(id);
 
-    const nom = [
-      valeurNom(profile.firstName),
-      valeurNom(profile.lastName)
-    ].filter(Boolean).join(" ").trim();
+    const identity = await verifierIdentiteJoueur({
+      playerId: id,
+      nom: [
+        valeurNom(profile.firstName),
+        valeurNom(profile.lastName)
+      ].filter(Boolean).join(" "),
+      equipe: profile.currentTeamAbbrev || ""
+    });
 
     res.json({
-      valide: Boolean(nom && profile.playerId),
-      playerId: String(profile.playerId || ""),
-      nomOfficiel: nom,
-      equipeOfficielle: profile.currentTeamAbbrev || null,
-      poste: profile.position || null
+      valide: identity.verifie,
+      playerId: id,
+      nomOfficiel: identity.nomOfficiel,
+      equipeOfficielle: identity.equipeOfficielle,
+      poste: profile.position || null,
+      equipeVerifiee: identity.equipeVerifiee,
+      statut: identity.statut
     });
   } catch (e) {
-    res.status(500).json({
+    res.status(400).json({
       valide: false,
       erreur: e.message
     });
@@ -2625,6 +2949,11 @@ async function demarrerServeur() {
 
       console.log(
         `Pronostics chargés : ${db.pronostics.length}`
+      );
+
+      console.log(
+        `Contrôle identité individuel activé : ` +
+        `${CONCURRENCE_IDENTITE} vérifications simultanées maximum.`
       );
 
       console.log(
