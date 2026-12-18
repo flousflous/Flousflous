@@ -1769,7 +1769,7 @@ app.post("/api/suivi/enregistrer", (req, res) => {
   res.status(201).json(
     db.pronostics[db.pronostics.length - 1]
   );
-}
+}); // CORRECTION : fermeture de la route Express
 
 function recalculerEvaluation() {
   const valid = db.pronostics.filter(p =>
